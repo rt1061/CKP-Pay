@@ -1072,6 +1072,13 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     padding-top:8px;
   }
 }
+  .trueUpScenario{
+    margin-top:10px;
+    padding-top:8px;
+    border-top:1px solid rgba(255,255,255,.12);
+  }
+  .trueUpScenario > .small{margin-bottom:5px;}
+  .trueUpScenario .scenarioAmount{font-size:18px;}
 </style>
 </head>
 <body>
@@ -1119,11 +1126,23 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div>
           <div class="mobileMiniLabel">Net</div>
           <div id="mTrueNet" class="mobileBigNet">$0.00</div>
-          <small id="mTrueScenario" class="muted" hidden></small>
         </div>
         <div>
           <div class="mobileMiniLabel">Extra</div>
           <div id="mExtra15" class="mobileBigExtra">$0.00</div>
+        </div>
+      </div>
+      <div id="mTrueScenario" class="trueUpScenario" hidden>
+        <div class="muted small">Line-rotation scenario</div>
+        <div class="mobileSummaryMain">
+          <div>
+            <div class="mobileMiniLabel">Net</div>
+            <div id="mTrueScenarioNet" class="mobileBigNet scenarioAmount"></div>
+          </div>
+          <div>
+            <div class="mobileMiniLabel">Extra</div>
+            <div id="mTrueScenarioExtra" class="mobileBigExtra scenarioAmount"></div>
+          </div>
         </div>
       </div>
       <div class="mobileSummaryBottom">
@@ -1181,7 +1200,6 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div>
           <div class="dssMiniLabel">Net</div>
           <div class="dssCompactNet" id="stickyTrueNet">$0.00</div>
-          <small id="stickyTrueScenario" class="muted" hidden></small>
         </div>
         <div>
           <div class="dssMiniLabel">Extra</div>
@@ -1189,6 +1207,19 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         </div>
       </div>
 
+      <div id="stickyTrueScenario" class="trueUpScenario" hidden>
+        <div class="muted small">Line-rotation scenario</div>
+        <div class="dssCompactMainRow">
+          <div>
+            <div class="dssMiniLabel">Net</div>
+            <div id="stickyTrueScenarioNet" class="dssCompactNet scenarioAmount"></div>
+          </div>
+          <div>
+            <div class="dssMiniLabel">Extra</div>
+            <div id="stickyTrueScenarioExtra" class="dssCompactExtra scenarioAmount"></div>
+          </div>
+        </div>
+      </div>
       <div class="dssCompactBottom">
         <span class="dssMiniLabel">Budget (15th)</span>
         <span class="dssCompactBudget" id="stickyBud15">$0.00</span>
@@ -2346,13 +2377,6 @@ return {
     $("workPayTitle").textContent = `Estimated pay for ${labelFor(key)} work`;
     $("workPaySummary").textContent =
       `Advance ${money(work.advance)} · True-up ${money(work.trueUp)} (paid in ${labelFor(work.trueUpPayKey)})`;
-    const alternative = work.lineRotationTakeHome;
-    for (const id of ["stickyTrueScenario", "mTrueScenario", "workTrueScenario"]) {
-      $(id).hidden = alternative === null;
-      $(id).textContent = alternative === null ? "" : id === "workTrueScenario"
-        ? `Line-rotation true-up estimate: ${money(alternative)} using 30.45% federal withholding based on one prior check. Other assumptions are the same.`
-        : `Line-rotation scenario: ${money(alternative)}`;
-    }
     // ---- Budget integration (Extra Available) ----
 const bt = (window.CKPBUDGET && typeof window.CKPBUDGET.getTotals === "function")
   ? window.CKPBUDGET.getTotals()
@@ -2363,6 +2387,22 @@ const trueNet = work.trueUp;
 
 const extra1 = advNet - bt.total1;
 const extra15 = trueNet - bt.total15;
+
+const scenarioNet = work.lineRotationTakeHome;
+const hasScenario = scenarioNet !== null;
+const scenarioExtra = hasScenario ? scenarioNet - bt.total15 : null;
+for (const prefix of ["sticky", "m"]) {
+  $(prefix + "TrueScenario").hidden = !hasScenario;
+  $(prefix + "TrueScenarioNet").textContent = hasScenario ? money(scenarioNet) : "";
+  const extraEl = $(prefix + "TrueScenarioExtra");
+  extraEl.textContent = hasScenario ? money(scenarioExtra) : "";
+  extraEl.style.color = scenarioExtra < 0 ? "#ff6b6b" : "#57d38c";
+}
+$("workTrueScenario").hidden = !hasScenario;
+$("workTrueScenario").textContent = hasScenario
+  ? `Line-rotation scenario · Net ${money(scenarioNet)} · Extra ${money(scenarioExtra)}. Uses 30.45% federal withholding based on one prior check.`
+  : "";
+
 
 const setTxt = (id, val) => { const el = $(id); if (el) el.textContent = money(val); };
 
