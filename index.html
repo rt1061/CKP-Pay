@@ -1119,6 +1119,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div>
           <div class="mobileMiniLabel">Net</div>
           <div id="mTrueNet" class="mobileBigNet">$0.00</div>
+          <small id="mTrueScenario" class="muted" hidden></small>
         </div>
         <div>
           <div class="mobileMiniLabel">Extra</div>
@@ -1180,6 +1181,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div>
           <div class="dssMiniLabel">Net</div>
           <div class="dssCompactNet" id="stickyTrueNet">$0.00</div>
+          <small id="stickyTrueScenario" class="muted" hidden></small>
         </div>
         <div>
           <div class="dssMiniLabel">Extra</div>
@@ -1256,6 +1258,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div class="muted small">Included in this work month’s true-up estimate.</div>
       </div>
       <div class="inlineInput" id="workPaySummary"></div>
+      <p id="workTrueScenario" class="muted" hidden></p>
       <details>
         <summary>Pay by check date and year-to-date totals</summary>
         <p class="muted" id="taxStatus"></p>
@@ -2127,7 +2130,7 @@ return {
       const union = round(number(payroll[check + "Union"], data.unionDues === "Yes"
         ? wage * number(settings.payrollUnionPct, 0.015) : 0));
       const net = round(gross - fed - med - addMed - ss - union - pre - after);
-      return {gross, net, fed, med, addMed, ss, union, pre, after, dc401k, dcCash, reimbursement};
+      return {gross, net, fed, med, addMed, ss, union, pre, after, dc401k, dcCash, reimbursement, federalBase};
     };
 
     let result;
@@ -2176,6 +2179,16 @@ return {
     return result;
   }
 
+  const federalLookupCeiling = Math.max(...FED_TABLE.map(([wage]) => wage));
+  // Observed effective federal withholding on the large 2026 line-rotation check.
+  const lineRotationFederalScenario = 0.3045;
+
+  function lineRotationTakeHome(data, trueUp) {
+    if (data.lineRotation !== "Yes" || trueUp.gross - trueUp.reimbursement <= federalLookupCeiling) return null;
+    const federalWithholding = Math.round(trueUp.federalBase * lineRotationFederalScenario * 100) / 100;
+    return Math.round((trueUp.net + trueUp.fed - federalWithholding) * 100) / 100;
+  }
+
   function estimateWorkMonth(settings, key, data, paid) {
     const [year, month] = key.split("-").map(Number);
     const nextYear = month === 12 ? year + 1 : year;
@@ -2185,7 +2198,8 @@ return {
     // A recorded paystub belongs to the check-date view. The work view stays an estimate.
     // Supplying the work data also keeps estimates current while editing this month's rows.
     const projected = computePayroll(nextSettings, nextKey, {...nextData, payroll:{}}, data);
-    return {advance:paid.adv.net, trueUp:projected.tu.net, trueUpPayKey:nextKey};
+    return {advance:paid.adv.net, trueUp:projected.tu.net, trueUpPayKey:nextKey,
+      lineRotationTakeHome:lineRotationTakeHome(data, projected.tu)};
   }
 
   const actualLabels = {
@@ -2332,6 +2346,13 @@ return {
     $("workPayTitle").textContent = `Estimated pay for ${labelFor(key)} work`;
     $("workPaySummary").textContent =
       `Advance ${money(work.advance)} · True-up ${money(work.trueUp)} (paid in ${labelFor(work.trueUpPayKey)})`;
+    const alternative = work.lineRotationTakeHome;
+    for (const id of ["stickyTrueScenario", "mTrueScenario", "workTrueScenario"]) {
+      $(id).hidden = alternative === null;
+      $(id).textContent = alternative === null ? "" : id === "workTrueScenario"
+        ? `Line-rotation true-up estimate: ${money(alternative)} using 30.45% federal withholding based on one prior check. Other assumptions are the same.`
+        : `Line-rotation scenario: ${money(alternative)}`;
+    }
     // ---- Budget integration (Extra Available) ----
 const bt = (window.CKPBUDGET && typeof window.CKPBUDGET.getTotals === "function")
   ? window.CKPBUDGET.getTotals()
