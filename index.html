@@ -545,7 +545,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     color:#dbe6ff;
   }
   .mobileMonthSelect{
-    min-width:144px;
+    min-width:0;
     padding:8px 12px;
     border-radius:14px;
     background:rgba(255,255,255,.10);
@@ -916,6 +916,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
   .stickyControlsTop{
     display:flex;
+    flex-wrap:wrap;
     align-items:center;
     gap:10px;
     justify-content:flex-start;
@@ -1091,7 +1092,8 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     <div class="mobileSummaryCard">
       <div class="mobileSummaryHead">
         <div class="mobileSummaryTitle">Advance</div>
-        <select id="mobileMonthSelect" class="mobileMonthSelect"></select>
+        <select id="mobileYearSelect" aria-label="Year"></select>
+        <select id="mobileMonthSelect" aria-label="Month" class="mobileMonthSelect"></select>
       </div>
       <div class="mobileSummaryMain">
         <div>
@@ -1132,6 +1134,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
   <div class="mobileActionWrap">
     <div id="mobileMonthLabel" class="mobileMonthHeading">Month</div>
+    <p id="mobileCloudStatus" class="muted" role="status"></p>
     <div class="mobileActionGrid">
       <button id="mCloudPull" class="mobileActionBtn ok">Cloud Pull</button>
       <button id="mCloudPush" class="mobileActionBtn ok">Cloud Push</button>
@@ -1204,7 +1207,8 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
     <div class="stickyZone4">
       <div class="stickyControlsTop">
-        <select id="monthSelect"></select>
+        <select id="yearSelect" aria-label="Year"></select>
+        <select id="monthSelect" aria-label="Month"></select>
         <span class="smallTag" id="cloudTag">Cloud: …</span>
       </div>
 
@@ -1245,11 +1249,11 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     </div>
 
     <div class="financeWrap">
-      <div class="financeTitle">Finance Summary (Dollars)</div>
+      <div class="financeTitle">Estimated Pay by Pay Month</div>
       <div class="inlineInput">
-        <div class="muted">Other Taxable (True-Up only):</div>
+        <div class="muted">Other taxable earnings for this work month:</div>
         <input id="otherTaxable" type="number" step="0.01" value="0"/>
-        <div class="muted small">Per diem / sit time / misc paid on True-Up</div>
+        <div class="muted small">Included in the following month’s true-up. Use Paycheck details for non-taxable reimbursements.</div>
       </div>
       <div class="finGrid finHead" style="margin-top:10px">
         <div class="finCell finLabel"></div>
@@ -1260,6 +1264,20 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div class="finCell finLabel">Prev YTD</div>
       </div>
       <div id="financeRows"></div>
+      <details id="legacyFinance">
+        <summary>Original 2026 estimates</summary>
+        <p class="muted">The original view grouped checks by work month and used the old year-to-date formula.</p>
+        <div id="legacyFinanceRows"></div>
+      </details>
+      <p class="muted" id="taxStatus"></p>
+      <details>
+        <summary>Actual pay and contributions</summary>
+        <div id="actualFields"></div>
+      </details>
+      <details>
+        <summary>Annual summary and duty statistics</summary>
+        <div id="annualSummary"></div>
+      </details>
     </div>
 
     <div class="note">
@@ -1349,7 +1367,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
       <details class="settings">
         <summary>Settings</summary>
         <div class="settingsGrid">
-          <label><span>Contract Year</span><input id="contractYear" type="number" step="1"/></label>
+          <button id="addYearBtn" type="button">Add year</button>
           <label><span>Pay rate ($/hr)</span><input id="payRate" type="number" step="0.01"/></label>
 
           <label><span>Daily guarantee (hrs)</span><input id="daily" type="number" step="0.01"/></label>
@@ -1379,6 +1397,11 @@ button.ok:hover{background:rgba(106,168,255,.32)}
           <label><span>Add'l Med thresh</span><input id="addMedThresh" type="number" step="1"/></label>
           <label><span>SS rate</span><input id="ssRate" type="number" step="0.0001"/></label>
 
+          <label><span>Advance federal estimate rate</span><input id="advanceFedRate" type="number" min="0" max="1" step="0.0001" placeholder="Paystub estimate"/></label>
+          <label><span>After-tax deductions per check, before dues</span><input id="payrollAfterTax" type="number" min="0" step="0.01" placeholder="Use standard deduction setting"/></label>
+          <label><span>Taxable fringe benefit per check</span><input id="taxableFringe" type="number" min="0" step="0.01" placeholder="35.00"/></label>
+          <label><span>Estimated union dues rate</span><input id="payrollUnionPct" type="number" min="0" max="1" step="0.001" placeholder="0.015"/></label>
+          <label id="fedRateSetting"><span>True-up federal estimate rate</span><input id="fedEstimateRate" type="number" min="0" max="1" step="0.001" placeholder="Legacy estimate"/></label>
           <label><span>SS wage base</span><input id="ssWageBase" type="number" step="1"/></label>
           <label><span>Gross YTD seed</span><input id="grossSeed" type="number" step="0.01"/></label>
 
@@ -1430,108 +1453,178 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
   const cloudTagEl = document.getElementById("cloudTag");
   const setCloudTag = (t) => {
     if (cloudTagEl) cloudTagEl.textContent = t;
+    const mobileStatus = document.getElementById("mobileCloudStatus");
+    if (mobileStatus) mobileStatus.textContent = t;
     window.dispatchEvent(new CustomEvent("ckp-cloud-status", { detail: { text: t } }));
   };
   setCloudTag(sb ? "Cloud: ready" : "Cloud: missing");
 
-  async function cloudPushAll() {
-  if (!sb) return alert("Supabase library didn't load.");
-  try {
-    setCloudTag("Cloud: pushing…");
-
-    const s = loadSettings();
-    const rows = [];
-
-    for (let m = 1; m <= 12; m++) {
-      const mk = keyFor(s.contractYear, m);
-
-      const payload = {
-        month: loadMonth(mk),
-        settings: s,
-        budget: (window.CKPBUDGET && typeof window.CKPBUDGET.getBudgetForCloud === "function")
-          ? window.CKPBUDGET.getBudgetForCloud()
-          : null,
-        _cloudTs: Date.now()
-      };
-
-      payload._localTs = payload._cloudTs;
-      saveMonthLocalOnly(mk, payload.month);
-
-      rows.push({
-        user_id: DEVICE_ID,
-        month_key: mk,
-        payload
-      });
+  // The versioned cloud record is separate from the legacy month rows.
+  const SYNC_ID = "e517a060-971c-4d87-a2aa-0effb952fdcd";
+  const SYNC_MONTH = "2026-01";
+  const SYNC_BASE = "ckp:sync:base:v2";
+  const SYNC_RECOVERY = "ckp:sync:recovery:v2";
+  const budgetKey = "CKP_BUDGET_V1";
+  const yearSettingsKey = year => `ckp:settings:v2:${year}`;
+  const monthPattern = /^20\d\d-(0[1-9]|1[0-2])$/;
+  const yearPattern = /^20\d\d$/;
+  const recordPattern = /^(?:budget|settings:20\d\d|month:20\d\d-(?:0[1-9]|1[0-2]))$/;
+  const readJSON = key => JSON.parse(localStorage.getItem(key) ?? "null");
+  const writeJSON = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  function stable(value) {
+    if (Array.isArray(value)) return value.map(stable);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
     }
-
-    const { error } = await sb
-      .from("ckp_months")
-      .upsert(rows, { onConflict: "user_id,month_key" });
-
-    if (error) throw error;
-
-    setCloudTag("Cloud: pushed all ✅");
-  } catch (e) {
-    console.error(e);
-    setCloudTag("Cloud: error ❌");
-    alert("Cloud Push failed: " + (e?.message || e));
+    return value;
   }
-}
+  const same = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+  const canonicalMonth = ({_localTs, _cloudTs, ...data}) => data;
+  function canonicalSettings(settings) {
+    return {...settings, codes: normalizeCodes(settings.codes)};
+  }
+  const isObject = value => value && typeof value === "object" && !Array.isArray(value);
+  function validRecord(key, value) {
+    if (!recordPattern.test(key) || !isObject(value)) return false;
+    if (key.startsWith("month:")) return Array.isArray(value.rows) &&
+      value.rows.every(row => isObject(row) && Number.isInteger(row.day) && row.day >= 1 && row.day <= 31);
+    if (key.startsWith("settings:")) return Number(value.contractYear) === Number(key.slice(9)) &&
+      (Array.isArray(value.codes) || typeof value.codes === "string");
+    return ["first", "fifteenth"].every(group => Array.isArray(value.lists?.[group]) &&
+      value.lists[group].every(isObject));
+  }
+  function validateRecords(records) {
+    if (!isObject(records) || !Object.entries(records).every(([key, value]) => validRecord(key, value))) {
+      throw new Error("Invalid pay, settings, or budget records.");
+    }
+    return records;
+  }
+  function localRecords() {
+    const records = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const month = key.startsWith(monthKey("")) && key.slice(monthKey("").length);
+      const year = key.startsWith(yearSettingsKey("")) && key.slice(yearSettingsKey("").length);
+      if (monthPattern.test(month)) records["month:" + month] = canonicalMonth(readJSON(key));
+      if (yearPattern.test(year)) records["settings:" + year] = canonicalSettings(readJSON(key));
+    }
+    const budget = readJSON(budgetKey);
+    if (budget) records.budget = budget;
+    return validateRecords(records);
+  }
+  function applyRecords(records) {
+    for (const [key, value] of Object.entries(validateRecords(records))) {
+      const [type, suffix] = key.split(":");
+      const storageKey = type === "month" ? monthKey(suffix) :
+        type === "settings" ? yearSettingsKey(suffix) : budgetKey;
+      if (!same(readJSON(storageKey), value)) writeJSON(storageKey, value);
+    }
+  }
 
-  async function cloudPullAll() {
-  if (!sb) return alert("Supabase library didn't load.");
-  try {
-    setCloudTag("Cloud: pulling…");
-
-    const s = loadSettings();
-    let pulledAny = false;
-
-    for (let m = 1; m <= 12; m++) {
-      const mk = keyFor(s.contractYear, m);
-
-      const { data, error } = await sb
-        .from("ckp_months")
-        .select("payload")
-        .eq("user_id", DEVICE_ID)
-        .eq("month_key", mk)
-        .maybeSingle();
-
-      if (error) throw error;
-
-      if (data && data.payload) {
-        const remote = data.payload || {};
-
-        if (remote.settings) {
-          saveSettings(remote.settings);
-        }
-
-        if (remote.budget && window.CKPBUDGET && typeof window.CKPBUDGET.setBudgetFromCloud === "function") {
-          window.CKPBUDGET.setBudgetFromCloud(remote.budget);
-        }
-
-        if (remote.month) {
-          saveMonthLocalOnly(mk, remote.month);
-        }
-
-        pulledAny = true;
+  function mergeRecords(base, local, remote, preferCloud = false) {
+    const records = {};
+    const conflicts = [];
+    for (const key of new Set([...Object.keys(local), ...Object.keys(remote)])) {
+      const ours = local[key], theirs = remote[key], before = base[key];
+      if (ours === undefined || same(ours, before)) records[key] = theirs ?? ours;
+      else if (theirs === undefined || same(theirs, before) || same(ours, theirs)) records[key] = ours;
+      else {
+        conflicts.push(key);
+        records[key] = preferCloud ? theirs : ours;
       }
     }
-
-    if (!pulledAny) {
-      setCloudTag("Cloud: (no data)");
-      alert("No cloud data found.");
-      return false;
-    }
-
-    setCloudTag("Cloud: pulled all ✅");
-    return true;
-  } catch (e) {
-    console.error(e);
-    setCloudTag("Cloud: error ❌");
-    alert("Cloud Pull failed: " + (e?.message || e));
-    return false;
+    return {records, conflicts};
   }
-}
+
+  async function legacyCloudRecords() {
+    const {data, error} = await sb.from("ckp_months").select("month_key,payload").eq("user_id", DEVICE_ID);
+    if (error) throw error;
+    const records = {};
+    const sorted = [...(data ?? [])].sort((a, b) =>
+      Number(a.payload?._cloudTs ?? 0) - Number(b.payload?._cloudTs ?? 0) ||
+      a.month_key.localeCompare(b.month_key));
+    for (const {month_key: key, payload} of sorted) {
+      if (!monthPattern.test(key) || !payload) continue;
+      const year = Number(key.slice(0, 4));
+      if (payload.month) records["month:" + key] = canonicalMonth(payload.month);
+      if (payload.settings && Number(payload.settings.contractYear) === year) {
+        records["settings:" + year] = canonicalSettings(payload.settings);
+      }
+      if (payload.budget) records.budget = payload.budget;
+    }
+    return validateRecords(records);
+  }
+
+  function cloudRow() {
+    return sb.from("ckp_months").select("payload").eq("user_id", SYNC_ID)
+      .eq("month_key", SYNC_MONTH).maybeSingle();
+  }
+
+  let syncQueue = Promise.resolve();
+  let cloudPushTimer;
+  function syncCloud(push, interactive = false) {
+    const job = async () => {
+      if (!sb) return false;
+      setCloudTag("Cloud: syncing…");
+      try {
+        const {data, error} = await cloudRow();
+        if (error) throw error;
+        const envelope = data?.payload;
+        if (data && (envelope?.version !== 2 || typeof envelope.revision !== "string")) {
+          throw new Error("Unsupported cloud data format.");
+        }
+        const remote = envelope ? validateRecords(envelope.records) : await legacyCloudRecords();
+        const base = readJSON(SYNC_BASE) ?? {};
+        const local = localRecords();
+        let merged = mergeRecords(base, local, remote);
+        if (merged.conflicts.length) {
+          setCloudTag(`Cloud: conflict in ${merged.conflicts.join(", ")}`);
+          if (push || !interactive || !confirm(
+            `Cloud and this device both have different copies of ${merged.conflicts.join(", ")}. Use the cloud copies for those records? This device's copy is saved as a recovery backup.`
+          )) return false;
+          writeJSON(SYNC_RECOVERY, local);
+          merged = mergeRecords(base, local, remote, true);
+        }
+
+        if (push && (!envelope || !same(remote, merged.records))) {
+          const payload = {version: 2, revision: crypto.randomUUID(), records: merged.records};
+          const row = {user_id: SYNC_ID, month_key: SYNC_MONTH, payload};
+          const result = envelope
+            ? await sb.from("ckp_months").update({payload}).eq("user_id", SYNC_ID)
+              .eq("month_key", SYNC_MONTH).eq("payload->>revision", envelope.revision)
+              .select("payload").maybeSingle()
+            : await sb.from("ckp_months").insert(row).select("payload").single();
+          if (result.error) throw result.error;
+          if (!result.data) throw new Error("Another device saved first. Sync again.");
+        }
+
+        // Keep edits made on this device while the publish request was in flight.
+        const latest = localRecords();
+        const after = mergeRecords(local, latest, merged.records);
+        applyRecords(after.records);
+        writeJSON(SYNC_BASE, push ? merged.records : remote);
+        if (push) localStorage.setItem("ckp:sync:enabled:v2", "yes");
+        refreshSelection();
+        if ($("budgetRoot")?.style.display === "block") window.mountBudgetTab?.($("budgetRoot"));
+        setCloudTag(`Cloud: synced ${new Date().toLocaleString()}`);
+        return true;
+      } catch (error) {
+        setCloudTag(`Cloud: ${error.message}`);
+        return false;
+      }
+    };
+    syncQueue = syncQueue.then(job, job);
+    return syncQueue;
+  }
+  const cloudPushAll = () => syncCloud(true);
+  const cloudPullAll = () => syncCloud(false, true);
+  function scheduleCloudPush() {
+    if (localStorage.getItem("ckp:sync:enabled:v2") !== "yes") return;
+    clearTimeout(cloudPushTimer);
+    setCloudTag("Cloud: pending…");
+    cloudPushTimer = setTimeout(cloudPushAll, 1500);
+  }
+  window.CKPCloud = {schedulePush: scheduleCloudPush, pushAll: cloudPushAll, pullAll: cloudPullAll};
 
   const ROWS_PER_MONTH = 31;
   const FED_TABLE = [[0.0, 0.1758605169950883], [250.0, 0.1758605169950883], [500.0, 0.1758605169950883], [750.0, 0.1758605169950883], [1000.0, 0.1758605169950883], [1250.0, 0.1758605169950883], [1500.0, 0.1758605169950883], [1750.0, 0.1758605169950883], [2000.0, 0.1758605169950883], [2250.0, 0.1758605169950883], [2500.0, 0.1758605169950883], [2750.0, 0.1758605169950883], [3000.0, 0.1758605169950883], [3250.0, 0.1758605169950883], [3500.0, 0.1758605169950883], [3750.0, 0.1758605169950883], [4000.0, 0.1758605169950883], [4250.0, 0.1758605169950883], [4500.0, 0.1758605169950883], [4750.0, 0.1758605169950883], [5000.0, 0.1758605169950883], [5250.0, 0.1758605169950883], [5500.0, 0.1758605169950883], [5750.0, 0.1758605169950883], [6000.0, 0.1758605169950883], [6250.0, 0.1758605169950883], [6500.0, 0.1758605169950883], [6750.0, 0.1758605169950883], [7000.0, 0.1758605169950883], [7250.0, 0.1758605169950883], [7500.0, 0.1758605169950883], [7750.0, 0.1758605169950883], [8000.0, 0.1758605169950883], [8250.0, 0.1758605169950883], [8500.0, 0.1758605169950883], [8750.0, 0.1758605169950883], [9000.0, 0.1758605169950883], [9250.0, 0.1758605169950883], [9500.0, 0.1758605169950883], [9750.0, 0.1758605169950883], [10000.0, 0.1758605169950883], [10250.0, 0.1758605169950883], [10500.0, 0.1758605169950883], [10750.0, 0.1758605169950883], [11000.0, 0.1758605169950883], [11250.0, 0.1758605169950883], [11500.0, 0.1758605169950883], [11750.0, 0.1758605169950883], [12000.0, 0.1758605169950883], [12250.0, 0.1758605169950883], [12500.0, 0.1758605169950883], [12750.0, 0.1758605169950883], [13000.0, 0.1758605169950883], [13250.0, 0.1758605169950883], [13500.0, 0.1758605169950883], [13750.0, 0.1758605169950883], [14000.0, 0.1758605169950883], [14250.0, 0.1758605169950883], [14500.0, 0.1758605169950883], [14750.0, 0.1758605169950883], [15000.0, 0.1758605169950883], [15250.0, 0.1758605169950883], [15500.0, 0.1758605169950883], [15750.0, 0.1758605169950883], [16000.0, 0.1758605169950883], [16250.0, 0.1758605169950883], [16500.0, 0.1761611635809352], [16750.0, 0.1766723282059469], [17000.0, 0.1771834928309586], [17250.0, 0.1776946574559703], [17500.0, 0.178205822080982], [17750.0, 0.1787169867059937], [18000.0, 0.1792281513310054], [18250.0, 0.1797393159560172], [18500.0, 0.1802504805810289], [18750.0, 0.1807616452060406], [19000.0, 0.1812728098310523], [19250.0, 0.1821844252360735], [19500.0, 0.1865239911996081], [19750.0, 0.1908635571631427], [20000.0, 0.1952031231266773], [20250.0, 0.1995426890902119], [20500.0, 0.2021839966933483], [20750.0, 0.2036567852068], [21000.0, 0.2051295737202516], [21250.0, 0.2066023622337033], [21500.0, 0.208075150747155], [21750.0, 0.2095479392606066], [22000.0, 0.2110207277740583], [22250.0, 0.21249351628751], [22500.0, 0.2139663048009617], [22750.0, 0.2154390933144133], [23000.0, 0.2157930818215546], [23250.0, 0.2160806003901906], [23500.0, 0.2163681189588266], [23750.0, 0.2133982665293827], [24000.0, 0.2102272666680518], [24250.0, 0.207056266806721], [24500.0, 0.2045631799017215], [24750.0, 0.224865620356569], [25000.0, 0.2218108951583009], [25250.0, 0.2168372062162178], [25500.0, 0.2118635172741348], [25750.0, 0.2104263079090665], [26000.0, 0.2156937853547243], [26250.0, 0.2209612628003822], [26500.0, 0.22622874024604], [26750.0, 0.2314962176916978], [27000.0, 0.2335832576134959], [27250.0, 0.2346010857755355], [27500.0, 0.2356189139375751], [27750.0, 0.2366367420996148], [28000.0, 0.2376545702616544], [28250.0, 0.238672398423694], [28500.0, 0.2396902265857337], [28750.0, 0.2407080547477733], [29000.0, 0.2387324479110545], [29250.0, 0.2363252932369861], [29500.0, 0.2339181385629177], [29750.0, 0.2315109838888494], [30000.0, 0.229103829214781], [30250.0, 0.2269726132138628], [30500.0, 0.2277240971976488], [30750.0, 0.2284755811814349], [31000.0, 0.229227065165221], [31250.0, 0.229978549149007], [31500.0, 0.2307300331327931], [31750.0, 0.2314815171165792], [32000.0, 0.2322330011003652], [32250.0, 0.2329844850841513], [32500.0, 0.2337359690679374], [32750.0, 0.2344874530517235], [33000.0, 0.2352389370355095], [33250.0, 0.2359904210192956], [33500.0, 0.2367419050030817], [33750.0, 0.2374933889868678], [34000.0, 0.2382448729706538], [34250.0, 0.2389963569544399], [34500.0, 0.239747840938226], [34750.0, 0.2405043337939773], [35000.0, 0.241299388341136], [35250.0, 0.2420944428882947], [35500.0, 0.2428894974354533], [35750.0, 0.243684551982612], [36000.0, 0.2444796065297707], [36250.0, 0.2452746610769294], [36500.0, 0.2460697156240881], [36750.0, 0.2468647701712467], [37000.0, 0.2476598247184054], [37250.0, 0.2484548792655641], [37500.0, 0.2492499338127228], [37750.0, 0.2500449883598814], [38000.0, 0.2508400429070401], [38250.0, 0.2516350974541988], [38500.0, 0.2524301520013574], [38750.0, 0.2532252065485161], [39000.0, 0.2540202610956748], [39250.0, 0.2548153156428334], [39500.0, 0.2556103701899921], [39750.0, 0.2564054247371508], [40000.0, 0.2572004792843094], [40250.0, 0.2579955338314682], [40500.0, 0.2587905883786268], [40750.0, 0.2595856429257855], [41000.0, 0.2603806974729442], [41250.0, 0.2611757520201028], [41500.0, 0.2619708065672615], [41750.0, 0.2627658611144202], [42000.0, 0.2635609156615789], [42250.0, 0.2643559702087375], [42500.0, 0.2651510247558962], [42750.0, 0.2659460793030549], [43000.0, 0.2667411338502135], [43250.0, 0.2675361883973722], [43500.0, 0.2683312429445309], [43750.0, 0.2691262974916896], [44000.0, 0.2699213520388483], [44250.0, 0.2707164065860069], [44500.0, 0.2715114611331656], [44750.0, 0.2723065156803243], [45000.0, 0.2731015702274829], [45250.0, 0.2738966247746416], [45500.0, 0.2746916793218003], [45750.0, 0.2754867338689589], [46000.0, 0.2762817884161176], [46250.0, 0.2770768429632763], [46500.0, 0.277871897510435], [46750.0, 0.2786669520575936], [47000.0, 0.2794620066047523], [47250.0, 0.280257061151911], [47500.0, 0.2810521156990697], [47750.0, 0.2818471702462284], [48000.0, 0.282642224793387], [48250.0, 0.2834372793405457], [48500.0, 0.2842323338877044], [48750.0, 0.285027388434863], [49000.0, 0.2858224429820217], [49250.0, 0.2866174975291804], [49500.0, 0.287412552076339], [49750.0, 0.2882076066234977], [50000.0, 0.2890026611706564], [50250.0, 0.289797715717815], [50500.0, 0.2905927702649738], [50750.0, 0.2913878248121324], [51000.0, 0.2921828793592911], [51250.0, 0.2929779339064498], [51500.0, 0.2937729884536084], [51750.0, 0.2945680430007671], [52000.0, 0.2953630975479258], [52250.0, 0.2961581520950844], [52500.0, 0.2969532066422431], [52750.0, 0.2977482611894018], [53000.0, 0.2981763503597739], [16352.96, 0.1758605169950883], [19223.85, 0.1817305066362878], [20352.24, 0.201317397986659], [20405.98, 0.2016301103892094], [22764.02, 0.2155216872942477], [23514.54, 0.2163848410387785], [24492.78, 0.2039768454213854], [24768.98, 0.226406981635901], [25663.67, 0.2086073425975319], [26812.9, 0.2328215150170254], [28781.5, 0.2408363010961903], [30228.16, 0.2269069635730392], [34721.26, 0.240412934323236], [52884.61, 0.2981763503597739], [53384.61, 0.299766], [53884.61, 0.301357], [54384.61, 0.302947], [54884.61, 0.304537], [55384.61, 0.306127], [55884.61, 0.307717], [56384.61, 0.309307], [56884.61, 0.310897], [57384.61, 0.312487], [57884.61, 0.314077], [58384.61, 0.315668], [58884.61, 0.317258], [59384.61, 0.318848], [59884.61, 0.320438], [60384.61, 0.322028], [60884.61, 0.323618], [61384.61, 0.325208], [61884.61, 0.326798], [62384.61, 0.328388], [62884.61, 0.329979], [63384.61, 0.331569], [63884.61, 0.333159], [64384.61, 0.334749], [64884.61, 0.336339], [65384.61, 0.337929], [65884.61, 0.339519], [66384.61, 0.341109], [66884.61, 0.342699], [67384.61, 0.34429], [67884.61, 0.34588], [68384.61, 0.34747], [68884.61, 0.34906], [69384.61, 0.35065], [69884.61, 0.35224], [70384.61, 0.35383]];
@@ -1547,22 +1640,6 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
   const otherTaxableInp = $("otherTaxable");
 
   const inputDebounceTimers = new Map();
-
-  let cloudPushTimer = null;
-
-function scheduleCloudPush() {
-  clearTimeout(cloudPushTimer);
-  setCloudTag("Cloud: pending…");
-  cloudPushTimer = setTimeout(async () => {
-    await cloudPushAll();
-  }, 1500);
-}
-
-window.CKPCloud = {
-  schedulePush: scheduleCloudPush,
-  pushAll: cloudPushAll,
-  pullAll: cloudPullAll
-};
 
   const settingsKey = "ckp:settings:vFinal";
   const monthKey = k => `ckp:month:vFinal:${k}`;
@@ -1591,25 +1668,72 @@ window.CKPCloud = {
     return Number.isFinite(v) ? v : 0;
   }
 
-  function loadSettings(){
-    try{
-      const raw=localStorage.getItem(settingsKey);
-      if(!raw) return structuredClone(DEFAULTS);
-      const s=JSON.parse(raw)||{};
-      const out=structuredClone(DEFAULTS);
-      Object.assign(out,s);
-      if(typeof out.codes==="string"){
-        const parts=out.codes.split(",").map(x=>x.trim()).filter(x=>x.length>0);
-        if(parts[0]!== "") parts.unshift("");
-        out.codes=parts;
-      }
-      if(!out.codes.includes("NOVR")){
-  out.codes.splice(5, 0, "NOVR");
-}
-      return out;
-    }catch{ return structuredClone(DEFAULTS); }
+  const simCodes = ["RLE", "MO", "EET", "MV", "LOFT", "Seat Fill"];
+  const lrCodes = ["LR Flying", "LR Flying (Override)"];
+  const dutyCodes = ["", "LC", "NH", "UG", "WDAY", "Training", "Stan Meeting", "NOVR",
+    "WKCXLD", "Vacation", "Sick", ...simCodes, ...lrCodes];
+  const dutyLabels = {LC: "Line Check", WKCXLD: "WK CXLD", UGI: "UG (legacy)"};
+  const payrollLimits = {
+    2026: {ssWageBase: 184500, dcCap: 360000, deferral: 24500, annualAdditions: 72000, hsaSelf: 4400, hsaFamily: 8750},
+    2027: {ssWageBase: 192300, dcCap: 375000, deferral: 25500, annualAdditions: 75000, hsaSelf: 4500, hsaFamily: 9000}
+  };
+  function normalizeCodes(codes) {
+    const stored = Array.isArray(codes) ? codes : String(codes ?? "").split(",");
+    return [...new Set([...dutyCodes, ...stored.map(code => String(code).trim())
+      .filter(code => !["UGI", "Line Check", "WK CXLD"].includes(code))])];
   }
-  const saveSettings = s => localStorage.setItem(settingsKey, JSON.stringify({...s, codes:s.codes.join(",")}));
+  const savedLegacySettings = readJSON(settingsKey);
+  if (savedLegacySettings && yearPattern.test(savedLegacySettings.contractYear) &&
+      !localStorage.getItem(yearSettingsKey(savedLegacySettings.contractYear))) {
+    writeJSON(yearSettingsKey(savedLegacySettings.contractYear), savedLegacySettings);
+  }
+  let activeYear = Number(localStorage.getItem(lastMonthKey)?.slice(0, 4));
+  if (!yearPattern.test(activeYear)) activeYear = Number(savedLegacySettings?.contractYear || DEFAULTS.contractYear);
+  const yearsKey = "ckp:years:v2";
+  function loadSettings(year = activeYear) {
+    const stored = readJSON(yearSettingsKey(year));
+    const prior = year === 2026 ? null : readJSON(yearSettingsKey(2026));
+    const limits = payrollLimits[year];
+    const rollover = year === 2026 ? {} : {
+      grossYTDSeed: 0, netYTDSeed: 0, fedEstimateRate: "",
+      ssWageBase: limits?.ssWageBase ?? DEFAULTS.ssWageBase,
+      dcCap: limits?.dcCap ?? DEFAULTS.dcCap
+    };
+    return canonicalSettings({...DEFAULTS, ...prior, ...rollover, ...stored, contractYear: year});
+  }
+  const saveSettings = settings => writeJSON(yearSettingsKey(settings.contractYear), settings);
+
+  function availableYears() {
+    const years = new Set([2026, 2027, activeYear, ...(readJSON(yearsKey) ?? [])]);
+    for (const key of Object.keys(localRecords())) {
+      const year = Number(key.split(":")[1]?.slice(0, 4));
+      if (yearPattern.test(year)) years.add(year);
+    }
+    return [...years].sort((a,b) => a-b);
+  }
+  function refreshSelection() {
+    const requested = localStorage.getItem(lastMonthKey);
+    const options = availableYears().map(year => `<option>${year}</option>`).join("");
+    for (const id of ["yearSelect", "mobileYearSelect"]) {
+      $(id).innerHTML = options;
+      $(id).value = activeYear;
+    }
+    initMonths(activeYear);
+    monthSelect.value = monthPattern.test(requested) && requested.startsWith(activeYear + "-")
+      ? requested : keyFor(activeYear, 1);
+    $("mobileMonthSelect").innerHTML = monthSelect.innerHTML;
+    render();
+  }
+  function chooseYear(year) {
+    if (!yearPattern.test(year)) return;
+    const month = Number(monthSelect.value.slice(-2)) || 1;
+    activeYear = Number(year);
+    // Freeze another year's initial settings before its first edit or visit.
+    if (activeYear !== 2026 && !localStorage.getItem(yearSettingsKey(activeYear))) saveSettings(loadSettings());
+    localStorage.setItem(lastMonthKey, keyFor(activeYear, month));
+    refreshSelection();
+    scheduleCloudPush();
+  }
 
   function initMonths(contractYear){
     const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -1637,7 +1761,7 @@ window.CKPCloud = {
         const found=(p.rows||[]).find(r=>r.day===day) || {day,code:"",base:""};
         return {day, code: found.code ?? "", base: found.base ?? ""};
       });
-      return {shfs:p.shfs||"FS", lineRotation:p.lineRotation||"No", unionDues:p.unionDues||DEFAULTS.unionOnDefault||"No", otherTaxable:Number(p.otherTaxable||0), rows};
+      return {...p, shfs:p.shfs||"FS", lineRotation:p.lineRotation||"No", unionDues:p.unionDues||DEFAULTS.unionOnDefault||"No", otherTaxable:Number(p.otherTaxable||0), rows};
     }catch{ return blankMonth(); }
   }
   const saveMonth = (k,d) => {
@@ -1662,6 +1786,7 @@ function saveMonthLocalOnly(k, d) {
 
   function isCountDay(code, baseDec){
     const c=(code||"").trim();
+    if (simCodes.includes(c)) return true;
 
     // These do NOT count toward work days over 15
     if(DEFAULTS.noCountCodes.includes(c) || c==="WKCXLD") return false;
@@ -1678,6 +1803,8 @@ function saveMonthLocalOnly(k, d) {
   const c = (code || "").trim();
   const isLR = md.lineRotation === "Yes";
 
+  if(simCodes.includes(c)) return baseDec > 0 ? baseDec : s.daily;
+
   if(c === "Vacation") return s.vacHrs;
   if(c === "Sick") return s.sickHrs;
 
@@ -1690,7 +1817,7 @@ function saveMonthLocalOnly(k, d) {
 
   function overrideBlocked(code){
     const c=(code||"").trim();
-    return DEFAULTS.noOverrideCodes.includes(c);
+    return DEFAULTS.noOverrideCodes.includes(c) || c === lrCodes[0];
   }
 
 function nthWeekdayOfMonth(year, monthIndex, weekday, n){
@@ -1747,6 +1874,9 @@ function computeRows(rows, s, md, activeMonthKey = monthSelect.value){
   return rows.map(r=>{
     const baseDec=parseHours(r.base);
     const code=(r.code||"").trim();
+    if ((isLR && simCodes.includes(code)) || (!isLR && lrCodes.includes(code))) {
+      return {...r, baseDec, baseHrs:0, add25:0, holidayPay:0, ov:0, premOT:0, total:0, count:0};
+    }
     const counted = isCountDay(code, baseDec);
     if(counted) count++;
 
@@ -1837,7 +1967,8 @@ function computeRows(rows, s, md, activeMonthKey = monthSelect.value){
   };
 }
   
-  function computeFinance(s, md, totalHours){
+  function computeFinance(s, md, totalHours, currentKey = monthSelect.value){
+    if (s.contractYear !== 2026) return computePayroll(s, currentKey, md);
     const advHours=45;
     const tuHours=max0(totalHours-advHours);
 
@@ -1846,7 +1977,6 @@ function computeRows(rows, s, md, activeMonthKey = monthSelect.value){
 
     let prevYTD = Number(s.grossYTDSeed || 0);
 
-const currentKey = monthSelect.value;
 const [year, monthNum] = currentKey.split("-").map(Number);
 
 // Sum all previous months
@@ -1930,18 +2060,6 @@ for (let m = 1; m < monthNum; m++) {
   prevTotals.dcCash += pf.month.dcCash;
   prevTotals.net += pf.month.net;
 }
-    let prevNetYTD = Number(s.netYTDSeed || 0);
-
-// Sum all previous months for NET YTD too
-for (let m = 1; m < monthNum; m++) {
-  const mk = keyFor(year, m);
-  const prevMonth = loadMonth(mk);
-  const computedPrev = computeRows(prevMonth.rows, s, prevMonth, mk);
-  const totalPrev = computedPrev.reduce((a, r) => a + r.total, 0);
-
-  const prevFinance = computeFinanceSingleMonth(s, prevMonth, totalPrev);
-  prevNetYTD += prevFinance.month.gross; // temporary placeholder until full net logic is added
-}
 
 const ytd = {
   gross: prevTotals.gross + month.gross,
@@ -1966,18 +2084,237 @@ return {
 };
   }
 
-  function renderFinance(s, md, totalHours){
+  function computePayroll(settings, currentKey, currentData = loadMonth(currentKey)) {
+    const [year, endMonth] = currentKey.split("-").map(Number);
+    const sumKeys = ["gross","net","fed","med","addMed","ss","union","pre","after","dc401k","dcCash","reimbursement"];
+    const ytd = Object.fromEntries(sumKeys.map(key => [key, 0]));
+    ytd.offCycleNet = 0;
+    let ssWages = 0, ficaWages = 0, dcWages = 0;
+    const blankCheck = () => Object.fromEntries(sumKeys.map(key => [key, 0]));
+    const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
+    const number = (value, fallback = 0) => value === "" || value == null ? fallback : Number(value);
+    const calculateCheck = (wage, data, check, reimbursement = 0) => {
+      // A missing prior work month does not produce an estimated true-up.
+      if (wage <= 0 && reimbursement <= 0) return blankCheck();
+      const payroll = data.payroll ?? {};
+      const eligible = Math.max(0, number(payroll[check + "DCWages"], wage));
+      const dc401k = round(incCap(settings.dcPct, settings.dcCap, dcWages + eligible, eligible));
+      const dcCash = round(incAbove(settings.dcPct, settings.dcCap, dcWages + eligible, eligible));
+      dcWages += eligible;
+      const gross = round(wage + dcCash + reimbursement);
+      const pre = number(payroll[check + "Pre"], settings.preTaxPP);
+      const after = number(payroll[check + "After"], number(settings.payrollAfterTax, settings.afterTaxPP));
+      const taxable = Math.max(0, round(wage + dcCash - pre + Number(settings.taxableFringe ?? 35)));
+      const federalBase = Math.max(0, number(payroll[check + "FederalWages"], taxable));
+      const ficaBase = Math.max(0, number(payroll[check + "MedicareWages"], taxable));
+      const ssBase = Math.max(0, number(payroll[check + "SSWages"], ficaBase));
+      const advanceCash = check === "adv" ? Math.min(dcCash, federalBase) : 0;
+      const fedRate = check === "adv"
+        ? number(settings.advanceFedRate, 0.174985)
+        : number(settings.fedEstimateRate, lookupFedRate(gross - reimbursement));
+      const fed = round(number(payroll[check + "Fed"], (federalBase - advanceCash) * fedRate + advanceCash * 0.22));
+      const med = round(ficaBase * settings.medRate);
+      const addMed = round(incAbove(settings.addMedRate, settings.addMedThresh, ficaWages + ficaBase, ficaBase));
+      const ss = round(round(settings.ssRate * Math.min(settings.ssWageBase, ssWages + ssBase)) -
+        round(settings.ssRate * Math.min(settings.ssWageBase, ssWages)));
+      ficaWages += ficaBase;
+      ssWages += ssBase;
+      const union = round(number(payroll[check + "Union"], data.unionDues === "Yes"
+        ? wage * number(settings.payrollUnionPct, 0.015) : 0));
+      const net = round(gross - fed - med - addMed - ss - union - pre - after);
+      return {gross, net, fed, med, addMed, ss, union, pre, after, dc401k, dcCash, reimbursement};
+    };
 
-    const f=computeFinance(s, md, totalHours);
-    $("netAdvMini").textContent = money(f.adv.net);
-    $("netTrueMini").textContent = money(f.tu.net);
+    let result;
+    for (let month = 1; month <= endMonth; month++) {
+      const key = keyFor(year, month);
+      const data = month === endMonth ? currentData : loadMonth(key);
+      const workYear = month === 1 ? year - 1 : year;
+      const workKey = keyFor(workYear, month === 1 ? 12 : month - 1);
+      const work = loadMonth(workKey);
+      const workSettings = workYear === year ? settings : loadSettings(workYear);
+      const workHours = computeRows(work.rows, workSettings, work, workKey).reduce((sum, row) => sum + row.total, 0);
+      const priorWage = max0(workSettings.payRate * max0(workHours - 45) + Number(work.otherTaxable));
+      const override = data.payroll ?? {};
+      const seededJanuary = month === 1 && Number(settings.grossYTDSeed) > 0;
+      let tu;
+      if (seededJanuary && override.tuWage == null) {
+        // The legacy YTD seed represented the January true-up already paid.
+        const seed = number(settings.grossYTDSeed);
+        tu = calculateCheck(seed, data, "tu");
+        tu.net = number(settings.netYTDSeed, tu.net);
+      } else {
+        tu = calculateCheck(number(override.tuWage, priorWage),
+          {...data, unionDues: work.unionDues}, "tu", number(override.tuNonTaxable));
+      }
+      const offCycleWages = number(override.extraMedicareWages);
+      const offCycleSS = number(override.extraSSWages, offCycleWages);
+      const extra = blankCheck();
+      extra.gross = number(data.actual?.extraGross);
+      extra.net = number(data.actual?.extraNet);
+      extra.fed = number(override.extraFed);
+      extra.ss = round(round(settings.ssRate * Math.min(settings.ssWageBase, ssWages + offCycleSS)) -
+        round(settings.ssRate * Math.min(settings.ssWageBase, ssWages)));
+      extra.med = round(offCycleWages * settings.medRate);
+      extra.addMed = round(incAbove(settings.addMedRate, settings.addMedThresh, ficaWages + offCycleWages, offCycleWages));
+      ssWages += offCycleSS;
+      ficaWages += offCycleWages;
+      dcWages += number(override.extraDCWages);
+      extra.dc401k = number(override.extraEmployer401k);
+      const adv = calculateCheck(number(override.advWage, settings.payRate * 45), data, "adv");
+      const prev = {...ytd};
+      const paid = Object.fromEntries(sumKeys.map(key => [key, round(adv[key] + tu[key] + extra[key])]));
+      for (const key of sumKeys) ytd[key] = round(ytd[key] + paid[key]);
+      ytd.offCycleNet = round(ytd.offCycleNet + extra.net);
+      result = {adv, tu, extra, month:paid, ytd:{...ytd}, prev, dcWages, ficaWages, ssWages, workKey};
+    }
+    return result;
+  }
+
+  const actualLabels = {
+    advNet:"Advance take-home pay", tuNet:"True-up take-home pay",
+    advGross:"Advance gross", tuGross:"True-up gross", extraNet:"Off-cycle take-home pay", extraGross:"Off-cycle gross",
+    employee401k:"Employee 401(k) deferrals (exclude catch-ups)", employer401k:"Employer 401(k) additions",
+    other401k:"Other 401(k) additions (exclude catch-ups)", hsa:"HSA contributions (all sources)"
+  };
+  const paystubFields = {
+    advWage:"Advance base pay before DC cash", tuWage:"True-up taxable pay before DC cash",
+    tuNonTaxable:"True-up non-taxable reimbursements",
+    extraMedicareWages:"Off-cycle Medicare wages", extraSSWages:"Off-cycle Social Security wages",
+    extraDCWages:"Off-cycle DC-eligible wages", extraFed:"Off-cycle federal withholding",
+    extraEmployer401k:"Off-cycle employer 401(k)"
+  };
+  for (const [prefix, label] of [["adv", "Advance"], ["tu", "True-up"]]) {
+    for (const [suffix, field] of Object.entries({
+      Pre:"pre-tax deductions", After:"after-tax deductions excluding dues", Union:"union dues",
+      FederalWages:"federal taxable wages", MedicareWages:"Medicare wages", SSWages:"Social Security wages",
+      Fed:"federal withholding", DCWages:"DC-eligible wages"
+    })) paystubFields[prefix + suffix] = label + " " + field;
+  }
+
+  function renderYearTools(settings, data, finance) {
+    const key = monthSelect.value;
+    const year = settings.contractYear;
+    const estimate = {
+      advGross:finance.adv.gross, advNet:finance.adv.net, tuGross:finance.tu.gross, tuNet:finance.tu.net
+    };
+    $("taxStatus").textContent =
+      `Checks paid in ${labelFor(key)}. The true-up uses work from ${labelFor(finance.workKey)}. ${year === 2027 ? "Federal withholding is estimated. Final 2027 IRS withholding tables were pending as of Dec. 8, 2026." : "Federal withholding is estimated."}`;
+    const fields = $("actualFields");
+    function renderInputs(labels, group) {
+      return Object.entries(labels).map(([field,label]) => {
+        const actual = data[group]?.[field];
+        const comparison = field in estimate ? ` <span class="muted">Estimated ${money(estimate[field])}${actual == null ? "" : ` · Difference ${money(actual - estimate[field])}`}</span>` : "";
+        return `<div class="inlineInput"><label>${label} <input type="number" min="0" step="0.01" data-group="${group}" data-field="${field}" value="${html(actual ?? "")}"></label>${comparison}</div>`;
+      }).join("");
+    }
+    const detailsOpen = fields.querySelector?.("details")?.open;
+    const {advNet, tuNet, ...remaining} = actualLabels;
+    fields.innerHTML = renderInputs({advNet, tuNet}, "actual") +
+      `<details ${detailsOpen ? "open" : ""}><summary>Paycheck details</summary>
+        <p class="muted">Optional. Use the figures from your paystub if you want a more precise estimate or need to record an off-cycle check.</p>
+        ${renderInputs(remaining, "actual")}${renderInputs(paystubFields, "payroll")}</details>`;
+    for (const input of fields.querySelectorAll("input")) {
+      const save = () => {
+        if (!input.checkValidity()) return;
+        const current = loadMonth(key);
+        const group = input.dataset.group;
+        current[group] ??= {};
+        if (input.value === "") delete current[group][input.dataset.field];
+        else current[group][input.dataset.field] = Number(input.value);
+        saveMonth(key, current);
+        scheduleCloudPush();
+      };
+      input.addEventListener("input", save);
+      input.addEventListener("change", save);
+    }
+
+    const annual = {gross:0, net:0, fed:0, med:0, addMed:0, ss:0, dc401k:0, dcCash:0, days:0};
+    const entered = {employee401k:0, employer401k:0, other401k:0, hsa:0};
+    const comparisons = {gross:{actual:0, estimate:0, count:0}, net:{actual:0, estimate:0, count:0}};
+    const duties = new Map();
+    let ssReached, dcReached;
+    let monthsEntered = 0;
+    const offCycle = {gross:0, net:0};
+    for (let month = 1; month <= 12; month++) {
+      const monthId = keyFor(year, month);
+      const record = loadMonth(monthId);
+      const rows = computeRows(record.rows, settings, record, monthId);
+      const f = computePayroll(settings, monthId, record);
+      if (ssReached === undefined && f.ssWages >= settings.ssWageBase) ssReached = labelFor(monthId);
+      if (dcReached === undefined && f.dcWages >= settings.dcCap) dcReached = labelFor(monthId);
+      const hasData = record.otherTaxable !== 0 || record.rows.some(row => row.code || row.base) ||
+        Object.keys(record.actual ?? {}).length > 0 || Object.keys(record.payroll ?? {}).length > 0 || f.tu.gross > 0;
+      if (!hasData) continue;
+      monthsEntered++;
+      offCycle.gross += f.extra.gross;
+      offCycle.net += f.extra.net;
+      for (const [field,value] of Object.entries(f.month)) if (field in annual) annual[field] += value;
+      for (const field of Object.keys(entered)) entered[field] += record.actual?.[field] ?? 0;
+      for (const [field, check, type] of [
+        ["advGross", "adv", "gross"], ["tuGross", "tu", "gross"], ["advNet", "adv", "net"], ["tuNet", "tu", "net"]
+      ]) {
+        const actual = record.actual?.[field];
+        if (actual == null) continue;
+        comparisons[type].actual += actual;
+        comparisons[type].estimate += f[check][type];
+        comparisons[type].count++;
+      }
+      for (const row of rows) {
+        annual.days += row.count;
+        if (!row.code || (record.lineRotation === "Yes" && simCodes.includes(row.code)) ||
+            (record.lineRotation !== "Yes" && lrCodes.includes(row.code))) continue;
+        const code = row.code === "UGI" ? "UG" : row.code;
+        duties.set(code, (duties.get(code) ?? 0) + 1);
+      }
+    }
+    const limits = payrollLimits[year];
+    const totals = [
+      ["Gross", annual.gross], ["Net", annual.net], ["Average monthly net", monthsEntered ? annual.net / monthsEntered : 0],
+      ["Federal, Social Security and Medicare withheld", annual.fed + annual.ss + annual.med + annual.addMed],
+      ["Employer DC to 401(k)", annual.dc401k], ["DC cash", annual.dcCash]
+    ];
+    const summary = $("annualSummary");
+    summary.innerHTML = `<h3>${year} annual summary</h3>
+      <p>${monthsEntered} months with entries · ${annual.days} counted workdays</p>
+      <dl>${totals.map(([name,value]) => `<dt>${name}, estimated</dt><dd>${money(value)}</dd>`).join("")}</dl>
+      <h4>Actual versus estimated</h4>
+      ${Object.entries(comparisons).map(([type, item]) => `<p>${type === "gross" ? "Gross" : "Net"} · ${item.count} check(s)${item.count ? ` · Actual ${money(item.actual)} · Estimated ${money(item.estimate)} · Difference ${money(item.actual-item.estimate)}` : ""}</p>`).join("")}
+      <p>Off-cycle gross and take-home entered: ${money(offCycle.gross)} gross · ${money(offCycle.net)} take-home.</p>
+      <h4>Annual caps</h4>
+      <p>Estimated at selected month's end, using scheduled advances and entered pay.</p>
+      <ul>
+        <li>Social Security wage base · ${money(Math.min(finance.ssWages, settings.ssWageBase))} / ${money(settings.ssWageBase)} · ${ssReached ?? "No cap month projected"}</li>
+        <li>DC compensation cap · ${money(Math.min(finance.dcWages ?? finance.ytd.gross - finance.ytd.dcCash, settings.dcCap))} / ${money(settings.dcCap)} · ${dcReached ?? "No cap month projected"}</li>
+        ${limits ? `
+          <li>Employee 401(k) base deferrals · ${money(entered.employee401k)} / ${money(limits.deferral)} before catch-ups</li>
+          <li>Combined 401(k) additions · ${money(entered.employee401k + entered.employer401k + entered.other401k)} / ${money(limits.annualAdditions)} before catch-ups</li>
+          <li>HSA · ${money(entered.hsa)} entered · ${money(limits.hsaSelf)} self-only or ${money(limits.hsaFamily)} family before catch-up</li>` : ""}
+      </ul>
+      <h4>Duty counts</h4>
+      <ul>${[...duties.entries()].map(([code,count]) => `<li>${html(dutyLabels[code] ?? code)} · ${count}</li>`).join("") || "<li>No duties entered</li>"}</ul>`;
+  }
+
+  function renderLegacyFinance(s, md, hours, key) {
+    const f = computeFinance(s, md, hours, key);
+    $("legacyFinanceRows").innerHTML = `<p>Advance: ${money(f.adv.net)} · True-up: ${money(f.tu.net)} · YTD take-home: ${money(f.ytd.net)}</p>` +
+      `<p>YTD Social Security: ${money(f.ytd.ss)} · YTD employer DC: ${money(f.ytd.dc401k)}</p>`;
+  }
+  $("actualFields").addEventListener("focusout", event => {
+    if (!$("actualFields").contains(event.relatedTarget)) setTimeout(render, 0);
+  });
+  $("legacyFinance").addEventListener("toggle", () => { if ($("legacyFinance").open) render(); });
+
+  function renderFinance(s, md, f){
+    $("netAdvMini").textContent = money(md.actual?.advNet ?? f.adv.net);
+    $("netTrueMini").textContent = money(md.actual?.tuNet ?? f.tu.net);
     // ---- Budget integration (Extra Available) ----
 const bt = (window.CKPBUDGET && typeof window.CKPBUDGET.getTotals === "function")
   ? window.CKPBUDGET.getTotals()
   : { total1: 0, total15: 0, grand: 0 };
 
-const advNet = f.adv.net;
-const trueNet = f.tu.net;
+const advNet = md.actual?.advNet ?? f.adv.net;
+const trueNet = md.actual?.tuNet ?? f.tu.net;
 
 const extra1 = advNet - bt.total1;
 const extra15 = trueNet - bt.total15;
@@ -2026,6 +2363,8 @@ if (stickyExtra15El) {
 
     financeRowsEl.innerHTML =
   row("Gross", f.adv.gross, f.tu.gross, f.month.gross, f.ytd.gross, f.prev.gross) +
+  row("Non-taxable reimbursements", f.adv.reimbursement, f.tu.reimbursement, f.month.reimbursement, f.ytd.reimbursement, f.prev.reimbursement) +
+  (f.extra.gross || f.extra.net ? row("Off-cycle take-home", 0, 0, f.extra.net, f.ytd.offCycleNet, f.prev.offCycleNet) : "") +
   row("Fed", f.adv.fed, f.tu.fed, f.month.fed, f.ytd.fed, f.prev.fed) +
   row("Medicare", f.adv.med, f.tu.med, f.month.med, f.ytd.med, f.prev.med) +
   row("Add Medicare", f.adv.addMed, f.tu.addMed, f.month.addMed, f.ytd.addMed, f.prev.addMed) +
@@ -2038,15 +2377,23 @@ if (stickyExtra15El) {
   row("NET", f.adv.net, f.tu.net, f.month.net, f.ytd.net, f.prev.net, true);
 }
 
-  const optionsHTML = (codes, sel) => codes.map(c=>{
-    const safe=String(c).replace(/"/g,'&quot;');
-    return `<option value="${safe}"${c===sel?" selected":""}>${safe}</option>`;
-  }).join("");
+  const html = value => String(value).replace(/[&<>"']/g, ch =>
+    ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[ch]));
+  function optionsHTML(codes, selected, isLR) {
+    const available = codes.filter(code => isLR ? !simCodes.includes(code) : !lrCodes.includes(code));
+    if (!available.includes(selected)) available.push(selected);
+    return available.map(code => `<option value="${html(code)}"${code === selected ? " selected" : ""}>${html(dutyLabels[code] ?? code)}</option>`).join("");
+  }
 
 function render(){
   const s=loadSettings();
 
-  $("contractYear").value=s.contractYear;
+  $("legacyFinance").hidden = s.contractYear !== 2026;
+  $("advanceFedRate").value = s.advanceFedRate ?? "";
+  $("payrollAfterTax").value = s.payrollAfterTax ?? "";
+  $("taxableFringe").value = s.taxableFringe ?? "";
+  $("payrollUnionPct").value = s.payrollUnionPct ?? "";
+  $("fedEstimateRate").value = s.fedEstimateRate ?? "";
   $("payRate").value=s.payRate;
   $("daily").value=s.daily;
   $("regHours").value=s.regularPayHours;
@@ -2091,14 +2438,14 @@ function render(){
       <div class="cell"><span class="datePill">${r.day}</span></div>
       <div class="cell">
         <select class="codeSel" data-idx="${idx}">
-          ${optionsHTML(s.codes,r.code)}
+          ${optionsHTML(s.codes,r.code,md.lineRotation === "Yes")}
         </select>
       </div>
       <div class="cell num">${r.count}</div>
       <div class="cell">
         <input class="baseInp" type="text" inputmode="text"
                data-idx="${idx}"
-               value="${String(r.base).replace(/"/g,'&quot;')}"
+               value="${html(r.base)}"
                placeholder="hh:mm">
       </div>
       <div class="cell num">${fmt2(r.baseDec)}</div>
@@ -2117,7 +2464,7 @@ function render(){
 
     d.rows[i].code = selectedCode;
 
-    const autoFillCodes = ["LC", "NH", "UG", "UGI", "WDAY", "Training", "Stan Meeting", "WKCXLD"];
+    const autoFillCodes = ["LC", "NH", "UG", "UGI", "WDAY", "Training", "Stan Meeting", "WKCXLD", ...simCodes];
     const autoFillValue = d.lineRotation === "Yes" ? "5:15" : "6:00";
 
     if (selectedCode === "") {
@@ -2134,7 +2481,7 @@ function render(){
   }
 }
     else if (autoFillCodes.includes(selectedCode)) {
-      d.rows[i].base = autoFillValue;
+      d.rows[i].base = simCodes.includes(selectedCode) ? String(s.daily) : autoFillValue;
     }
 
     saveMonth(monthSelect.value, d);
@@ -2221,7 +2568,10 @@ $("sumOverride").textContent=fmt2(totOV);
   const topTotal = $("topTotalHours");
 if (topTotal) topTotal.textContent = fmt2(totTotal);
 
-  renderFinance(s, md, totTotal);
+  const finance = computePayroll(s, key, md);
+  renderFinance(s, md, finance);
+  renderYearTools(s, md, finance);
+  if (s.contractYear === 2026 && $("legacyFinance").open) renderLegacyFinance(s, md, totTotal, key);
 }
 
   function bindSetting(id, key, cast){
@@ -2230,46 +2580,52 @@ if (topTotal) topTotal.textContent = fmt2(totTotal);
       s[key]=cast($(id).value);
       saveSettings(s);
 scheduleCloudPush();
-if(key==="contractYear"){
-        initMonths(s.contractYear);
-        if ($("mobileMonthSelect")) $("mobileMonthSelect").innerHTML = monthSelect.innerHTML;
-        monthSelect.value=keyFor(s.contractYear,1);
-      }
       render();
     });
   }
 
   function doBackup(){
-    const s=loadSettings();
-    const months=[];
-    for(let m=1;m<=12;m++){
-      const k=keyFor(s.contractYear,m);
-      months.push({key:k, data: loadMonth(k)});
-    }
-    const payload={app:"CKP_Pay_Hours",version:"final",exportedAt:new Date().toISOString(),settings:s,months};
-    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
-    const a=document.createElement("a");
-    a.href=URL.createObjectURL(blob);
-    a.download=`CKP_Pay_Hours_Backup_${s.contractYear}.json`;
+    const records = localRecords();
+    if (!records.budget && window.CKPBUDGET) records.budget = window.CKPBUDGET.getBudgetForCloud();
+    const recovery = readJSON(SYNC_RECOVERY);
+    const payload = {app:"CKP_Pay_Hours", version:2, exportedAt:new Date().toISOString(),
+      records, ...(recovery ? {recovery} : {})};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:"application/json"}));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "CKP_Pay_Complete_Backup.json";
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function doRestore(text){
-    const payload=JSON.parse(text);
-    if(!payload || payload.app!=="CKP_Pay_Hours") throw new Error("Not a CKP Pay Hours backup.");
-    if(payload.settings) saveSettings(payload.settings);
-    if(Array.isArray(payload.months)){
-      payload.months.forEach(item=>{
-        if(item && item.key && item.data){
-          localStorage.setItem(monthKey(item.key), JSON.stringify(item.data));
-        }
-      });
-    }
-    const s=loadSettings();
-    initMonths(s.contractYear);
-    monthSelect.value=keyFor(s.contractYear,1);
+  function backupRecords(payload) {
+    if (payload?.app !== "CKP_Pay_Hours") throw new Error("This is not a CKP Pay backup.");
+    if (payload.version === 2) return validateRecords(payload.records);
+    if (payload.version !== "final" || !Array.isArray(payload.months)) throw new Error("Unknown backup format.");
+    const records = {};
+    if (payload.settings) records["settings:" + payload.settings.contractYear] = canonicalSettings(payload.settings);
+    for (const {key, data} of payload.months) records["month:" + key] = canonicalMonth(data);
+    if (payload.budget) records.budget = payload.budget;
+    return validateRecords(records);
+  }
+  async function doRestore(text){
+    const incoming = backupRecords(JSON.parse(text));
+    if (!confirm("Restore the backup on this device? Matching months, settings and budget will be replaced.")) return;
+    localStorage.removeItem("ckp:sync:enabled:v2");
+    clearTimeout(cloudPushTimer);
+    await syncQueue;
+    localStorage.removeItem("ckp:sync:enabled:v2");
+    writeJSON(SYNC_RECOVERY, localRecords());
+    applyRecords(incoming);
+    refreshSelection();
+    setCloudTag("Cloud: restore saved locally. Review before syncing.");
+  }
+
+  function resetMonth(){
+    if (!confirm(`Reset all entries for ${labelFor(monthSelect.value)}?`)) return;
+    saveMonth(monthSelect.value, blankMonth());
     render();
-    alert("Restore complete ✅");
+    scheduleCloudPush();
   }
 
   function exportCSV(){
@@ -2300,60 +2656,34 @@ fmt2(r.total)
     a.click();
   }
 
-  // INIT
-  const s0 = loadSettings();
-initMonths(s0.contractYear);
-const mobileMonthSelectEl = $("mobileMonthSelect");
-if (mobileMonthSelectEl) mobileMonthSelectEl.innerHTML = monthSelect.innerHTML;
-
-const savedMonth = localStorage.getItem(lastMonthKey);
-const defaultMonth = keyFor(s0.contractYear, 1);
-
-if (savedMonth && savedMonth.startsWith(`${s0.contractYear}-`)) {
-  monthSelect.value = savedMonth;
-} else {
-  monthSelect.value = defaultMonth;
-}
-
-monthSelect.addEventListener("change",()=>{
-  localStorage.setItem(lastMonthKey, monthSelect.value);
-  render();
-});
-
-(async () => {
-  const monthBeforePull = monthSelect.value;
-  const changed = await cloudPullAll();
-
-  const sAfterPull = loadSettings();
-  initMonths(sAfterPull.contractYear);
-  if ($("mobileMonthSelect")) $("mobileMonthSelect").innerHTML = monthSelect.innerHTML;
-
-  if (monthBeforePull && monthBeforePull.startsWith(`${sAfterPull.contractYear}-`)) {
-    monthSelect.value = monthBeforePull;
-  } else {
-    monthSelect.value = keyFor(sAfterPull.contractYear, 1);
+  for (const id of ["yearSelect", "mobileYearSelect"]) {
+    $(id).addEventListener("change", event => chooseYear(event.target.value));
   }
+  $("addYearBtn").addEventListener("click", () => {
+    const value = prompt("Enter a year from 2026 to 2099.", String(activeYear + 1));
+    if (!yearPattern.test(value) || Number(value) < 2026) return;
+    writeJSON(yearsKey, [...new Set([...availableYears(), Number(value)])]);
+    chooseYear(value);
+  });
+  monthSelect.addEventListener("change", () => {
+    localStorage.setItem(lastMonthKey, monthSelect.value);
+    render();
+  });
 
-  render();
-})();
-  $("cloudPushBtn").addEventListener("click", ()=> cloudPushAll());
-$("cloudPullBtn").addEventListener("click", async ()=>{
-  const changed = await cloudPullAll();
-  if(changed) render();
-});
-
-  $("resetBtn").addEventListener("click",()=>{
-  localStorage.removeItem(monthKey(monthSelect.value));
-  render();
-  scheduleCloudPush();
-});
+  window.addEventListener("DOMContentLoaded", () => {
+    refreshSelection();
+    syncCloud(false);
+  });
+  $("cloudPushBtn").addEventListener("click", cloudPushAll);
+  $("cloudPullBtn").addEventListener("click", cloudPullAll);
+  $("resetBtn").addEventListener("click", resetMonth);
 
   $("backupBtn").addEventListener("click", doBackup);
   $("restoreBtn").addEventListener("click", ()=> $("restoreFile").click());
   $("restoreFile").addEventListener("change", async (e)=>{
     const f=e.target.files && e.target.files[0];
     if(!f) return;
-    try{ doRestore(await f.text()); }
+    try{ await doRestore(await f.text()); }
     catch(err){ alert("Restore failed: " + (err?.message||String(err))); }
     finally{ e.target.value=""; }
   });
@@ -2388,28 +2718,32 @@ $("cloudPullBtn").addEventListener("click", async ()=>{
   scheduleCloudPush();
 });
 
-  bindSetting("contractYear","contractYear",v=>parseInt(v,10)||DEFAULTS.contractYear);
-  bindSetting("payRate","payRate",v=>Number(v)||DEFAULTS.payRate);
-  bindSetting("daily","daily",v=>Number(v)||DEFAULTS.daily);
-  bindSetting("ovpct","ovpct",v=>Number(v)||DEFAULTS.ovpct);
-  bindSetting("lrovr","lrOvr",v=>Number(v)||DEFAULTS.lrOvr);
+  bindSetting("advanceFedRate","advanceFedRate",v=>v === "" ? "" : clamp(Number(v), 0, 1));
+  bindSetting("payrollAfterTax","payrollAfterTax",v=>v === "" ? null : max0(Number(v)));
+  bindSetting("taxableFringe","taxableFringe",v=>v === "" ? null : max0(Number(v)));
+  bindSetting("payrollUnionPct","payrollUnionPct",v=>v === "" ? "" : clamp(Number(v), 0, 1));
+  bindSetting("fedEstimateRate","fedEstimateRate",v=>v === "" ? "" : clamp(Number(v), 0, 1));
+  bindSetting("payRate","payRate",v=>v === "" ? loadSettings().payRate : Number(v));
+  bindSetting("daily","daily",v=>v === "" ? loadSettings().daily : Number(v));
+  bindSetting("ovpct","ovpct",v=>v === "" ? loadSettings().ovpct : Number(v));
+  bindSetting("lrovr","lrOvr",v=>v === "" ? loadSettings().lrOvr : Number(v));
   bindSetting("otAfter","otAfterDay",v=>parseInt(v,10)||DEFAULTS.otAfterDay);
-  bindSetting("otPrem","otPremHours",v=>Number(v)||DEFAULTS.otPremHours);
-  bindSetting("vacHrs","vacHrs",v=>Number(v)||DEFAULTS.vacHrs);
-  bindSetting("sickHrs","sickHrs",v=>Number(v)||DEFAULTS.sickHrs);
-  bindSetting("dcPct","dcPct",v=>Number(v)||DEFAULTS.dcPct);
-  bindSetting("dcCap","dcCap",v=>Number(v)||DEFAULTS.dcCap);
-  bindSetting("unionPct","unionPct",v=>Number(v)||DEFAULTS.unionPct);
-  bindSetting("preTaxPP","preTaxPP",v=>Number(v)||DEFAULTS.preTaxPP);
-  bindSetting("afterTaxPP","afterTaxPP",v=>Number(v)||DEFAULTS.afterTaxPP);
-  bindSetting("afterTaxExtra","afterTaxExtra",v=>Number(v)||DEFAULTS.afterTaxExtra);
-  bindSetting("medRate","medRate",v=>Number(v)||DEFAULTS.medRate);
-  bindSetting("addMedRate","addMedRate",v=>Number(v)||DEFAULTS.addMedRate);
-  bindSetting("addMedThresh","addMedThresh",v=>Number(v)||DEFAULTS.addMedThresh);
-  bindSetting("ssRate","ssRate",v=>Number(v)||DEFAULTS.ssRate);
-  bindSetting("ssWageBase","ssWageBase",v=>Number(v)||DEFAULTS.ssWageBase);
-  bindSetting("grossSeed","grossYTDSeed",v=>Number(v)||DEFAULTS.grossYTDSeed);
-  bindSetting("netSeed","netYTDSeed",v=>Number(v)||DEFAULTS.netYTDSeed);
+  bindSetting("otPrem","otPremHours",v=>v === "" ? loadSettings().otPremHours : Number(v));
+  bindSetting("vacHrs","vacHrs",v=>v === "" ? loadSettings().vacHrs : Number(v));
+  bindSetting("sickHrs","sickHrs",v=>v === "" ? loadSettings().sickHrs : Number(v));
+  bindSetting("dcPct","dcPct",v=>v === "" ? loadSettings().dcPct : Number(v));
+  bindSetting("dcCap","dcCap",v=>v === "" ? loadSettings().dcCap : Number(v));
+  bindSetting("unionPct","unionPct",v=>v === "" ? loadSettings().unionPct : Number(v));
+  bindSetting("preTaxPP","preTaxPP",v=>v === "" ? loadSettings().preTaxPP : Number(v));
+  bindSetting("afterTaxPP","afterTaxPP",v=>v === "" ? loadSettings().afterTaxPP : Number(v));
+  bindSetting("afterTaxExtra","afterTaxExtra",v=>v === "" ? loadSettings().afterTaxExtra : Number(v));
+  bindSetting("medRate","medRate",v=>v === "" ? loadSettings().medRate : Number(v));
+  bindSetting("addMedRate","addMedRate",v=>v === "" ? loadSettings().addMedRate : Number(v));
+  bindSetting("addMedThresh","addMedThresh",v=>v === "" ? loadSettings().addMedThresh : Number(v));
+  bindSetting("ssRate","ssRate",v=>v === "" ? loadSettings().ssRate : Number(v));
+  bindSetting("ssWageBase","ssWageBase",v=>v === "" ? loadSettings().ssWageBase : Number(v));
+  bindSetting("grossSeed","grossYTDSeed",v=>v === "" ? loadSettings().grossYTDSeed : Number(v));
+  bindSetting("netSeed","netYTDSeed",v=>v === "" ? loadSettings().netYTDSeed : Number(v));
 
   $("codeList").addEventListener("change",()=>{
     const s=loadSettings();
@@ -2417,6 +2751,7 @@ $("cloudPullBtn").addEventListener("click", async ()=>{
     if(parts[0]!== "") parts.unshift("");
     s.codes=parts;
     saveSettings(s);
+    scheduleCloudPush();
     render();
   });
 
@@ -2473,7 +2808,7 @@ $("cloudPullBtn").addEventListener("click", async ()=>{
 
   $("mCloudPull")?.addEventListener("click", async ()=>{ const changed = await cloudPullAll(); if(changed) render(); });
   $("mCloudPush")?.addEventListener("click", ()=> cloudPushAll());
-  $("mReset")?.addEventListener("click", ()=>{ localStorage.removeItem(monthKey(monthSelect.value)); render(); scheduleCloudPush(); });
+  $("mReset")?.addEventListener("click", resetMonth);
   $("mBackup")?.addEventListener("click", doBackup);
   $("mRestore")?.addEventListener("click", ()=> $("restoreFile").click());
   $("mExport")?.addEventListener("click", exportCSV);
@@ -2529,6 +2864,7 @@ if (desktopTabBudget) {
 }
 
 window.addEventListener("ckp-budget-updated", () => {
+  if (!monthPattern.test(monthSelect.value)) return;
   render();
   syncDesktopTabs();
   if (document.body.classList.contains("mobile-view-budget")) setMobileView("budget");

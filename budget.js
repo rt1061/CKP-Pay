@@ -90,19 +90,18 @@ export function defaultBudgetDataFromExcelCurrent2025() {
   };
 }
 
+let defaultBudget;
 function loadBudget() {
   const raw = localStorage.getItem(BUDGET_STORAGE_KEY);
   if (!raw) {
-    const seeded = defaultBudgetDataFromExcelCurrent2025();
-    localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(seeded));
-    return seeded;
+    defaultBudget ??= defaultBudgetDataFromExcelCurrent2025();
+    return defaultBudget;
   }
   try {
     return JSON.parse(raw);
   } catch {
-    const seeded = defaultBudgetDataFromExcelCurrent2025();
-    localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(seeded));
-    return seeded;
+    defaultBudget ??= defaultBudgetDataFromExcelCurrent2025();
+    return defaultBudget;
   }
 }
 
