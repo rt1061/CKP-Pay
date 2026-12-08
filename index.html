@@ -1091,7 +1091,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   <div class="mobilePaySticky">
     <div class="mobileSummaryCard">
       <div class="mobileSummaryHead">
-        <div class="mobileSummaryTitle">Advance</div>
+        <div class="mobileSummaryTitle" id="mobileWorkAdvTitle">Advance</div>
         <select id="mobileYearSelect" aria-label="Year"></select>
         <select id="mobileMonthSelect" aria-label="Month" class="mobileMonthSelect"></select>
       </div>
@@ -1113,7 +1113,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
     <div class="mobileSummaryCard">
       <div class="mobileSummaryHead">
-        <div class="mobileSummaryTitle">True-Up</div>
+        <div class="mobileSummaryTitle" id="mobileWorkTrueTitle">True-Up</div>
       </div>
       <div class="mobileSummaryMain">
         <div>
@@ -1154,7 +1154,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   <div class="desktopStickyGrid">
 
     <div class="dssCompactCard">
-      <div class="dssCompactTitle">Advance</div>
+      <div class="dssCompactTitle" id="stickyWorkAdvTitle">Advance</div>
 
       <div class="dssCompactMainRow">
         <div>
@@ -1174,7 +1174,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     </div>
 
     <div class="dssCompactCard">
-      <div class="dssCompactTitle">True-Up</div>
+      <div class="dssCompactTitle" id="stickyWorkTrueTitle">True-Up</div>
 
       <div class="dssCompactMainRow">
         <div>
@@ -1249,13 +1249,17 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     </div>
 
     <div class="financeWrap">
-      <div class="financeTitle">Estimated Pay by Pay Month</div>
+      <div class="financeTitle" id="workPayTitle">Estimated pay for this work month</div>
       <div class="inlineInput">
         <div class="muted">Other taxable earnings for this work month:</div>
         <input id="otherTaxable" type="number" step="0.01" value="0"/>
-        <div class="muted small">Included in the following month’s true-up. Use Paycheck details for non-taxable reimbursements.</div>
+        <div class="muted small">Included in this work month’s true-up estimate.</div>
       </div>
-      <div class="finGrid finHead" style="margin-top:10px">
+      <div class="inlineInput" id="workPaySummary"></div>
+      <details>
+        <summary>Pay by check date and year-to-date totals</summary>
+        <p class="muted" id="taxStatus"></p>
+        <div class="finGrid finHead" style="margin-top:10px">
         <div class="finCell finLabel"></div>
         <div class="finCell finLabel">Advance</div>
         <div class="finCell finLabel">True-Up</div>
@@ -1263,15 +1267,16 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <div class="finCell finLabel">YTD</div>
         <div class="finCell finLabel">Prev YTD</div>
       </div>
-      <div id="financeRows"></div>
+        <div id="financeRows"></div>
+      </details>
       <details id="legacyFinance">
         <summary>Original 2026 estimates</summary>
         <p class="muted">The original view grouped checks by work month and used the old year-to-date formula.</p>
         <div id="legacyFinanceRows"></div>
       </details>
-      <p class="muted" id="taxStatus"></p>
       <details>
         <summary>Actual pay and contributions</summary>
+        <p class="muted" id="actualPayMonth"></p>
         <div id="actualFields"></div>
       </details>
       <details>
@@ -2084,7 +2089,7 @@ return {
 };
   }
 
-  function computePayroll(settings, currentKey, currentData = loadMonth(currentKey)) {
+  function computePayroll(settings, currentKey, currentData = loadMonth(currentKey), workEstimate = null) {
     const [year, endMonth] = currentKey.split("-").map(Number);
     const sumKeys = ["gross","net","fed","med","addMed","ss","union","pre","after","dc401k","dcCash","reimbursement"];
     const ytd = Object.fromEntries(sumKeys.map(key => [key, 0]));
@@ -2131,12 +2136,12 @@ return {
       const data = month === endMonth ? currentData : loadMonth(key);
       const workYear = month === 1 ? year - 1 : year;
       const workKey = keyFor(workYear, month === 1 ? 12 : month - 1);
-      const work = loadMonth(workKey);
+      const work = month === endMonth && workEstimate ? workEstimate : loadMonth(workKey);
       const workSettings = workYear === year ? settings : loadSettings(workYear);
       const workHours = computeRows(work.rows, workSettings, work, workKey).reduce((sum, row) => sum + row.total, 0);
       const priorWage = max0(workSettings.payRate * max0(workHours - 45) + Number(work.otherTaxable));
       const override = data.payroll ?? {};
-      const seededJanuary = month === 1 && Number(settings.grossYTDSeed) > 0;
+      const seededJanuary = month === 1 && Number(settings.grossYTDSeed) > 0 && !(month === endMonth && workEstimate);
       let tu;
       if (seededJanuary && override.tuWage == null) {
         // The legacy YTD seed represented the January true-up already paid.
@@ -2171,6 +2176,18 @@ return {
     return result;
   }
 
+  function estimateWorkMonth(settings, key, data, paid) {
+    const [year, month] = key.split("-").map(Number);
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextKey = keyFor(nextYear, month === 12 ? 1 : month + 1);
+    const nextSettings = nextYear === year ? settings : loadSettings(nextYear);
+    const nextData = loadMonth(nextKey);
+    // A recorded paystub belongs to the check-date view. The work view stays an estimate.
+    // Supplying the work data also keeps estimates current while editing this month's rows.
+    const projected = computePayroll(nextSettings, nextKey, {...nextData, payroll:{}}, data);
+    return {advance:paid.adv.net, trueUp:projected.tu.net, trueUpPayKey:nextKey};
+  }
+
   const actualLabels = {
     advNet:"Advance take-home pay", tuNet:"True-up take-home pay",
     advGross:"Advance gross", tuGross:"True-up gross", extraNet:"Off-cycle take-home pay", extraGross:"Off-cycle gross",
@@ -2200,6 +2217,7 @@ return {
     };
     $("taxStatus").textContent =
       `Checks paid in ${labelFor(key)}. The true-up uses work from ${labelFor(finance.workKey)}. ${year === 2027 ? "Federal withholding is estimated. Final 2027 IRS withholding tables were pending as of Dec. 8, 2026." : "Federal withholding is estimated."}`;
+    $("actualPayMonth").textContent = `Enter checks paid in ${labelFor(key)} using their paystub dates.`;
     const fields = $("actualFields");
     function renderInputs(labels, group) {
       return Object.entries(labels).map(([field,label]) => {
@@ -2305,16 +2323,22 @@ return {
   });
   $("legacyFinance").addEventListener("toggle", () => { if ($("legacyFinance").open) render(); });
 
-  function renderFinance(s, md, f){
-    $("netAdvMini").textContent = money(md.actual?.advNet ?? f.adv.net);
-    $("netTrueMini").textContent = money(md.actual?.tuNet ?? f.tu.net);
+  function renderFinance(key, work, f){
+    $("netAdvMini").textContent = money(work.advance);
+    $("netTrueMini").textContent = money(work.trueUp);
+    const month = labelFor(key).split(" ")[0];
+    for (const id of ["stickyWorkAdvTitle", "mobileWorkAdvTitle"]) $(id).textContent = `${month} Advance`;
+    for (const id of ["stickyWorkTrueTitle", "mobileWorkTrueTitle"]) $(id).textContent = `${month} True-Up`;
+    $("workPayTitle").textContent = `Estimated pay for ${labelFor(key)} work`;
+    $("workPaySummary").textContent =
+      `Advance ${money(work.advance)} · True-up ${money(work.trueUp)} (paid in ${labelFor(work.trueUpPayKey)})`;
     // ---- Budget integration (Extra Available) ----
 const bt = (window.CKPBUDGET && typeof window.CKPBUDGET.getTotals === "function")
   ? window.CKPBUDGET.getTotals()
   : { total1: 0, total15: 0, grand: 0 };
 
-const advNet = md.actual?.advNet ?? f.adv.net;
-const trueNet = md.actual?.tuNet ?? f.tu.net;
+const advNet = work.advance;
+const trueNet = work.trueUp;
 
 const extra1 = advNet - bt.total1;
 const extra15 = trueNet - bt.total15;
@@ -2569,7 +2593,7 @@ $("sumOverride").textContent=fmt2(totOV);
 if (topTotal) topTotal.textContent = fmt2(totTotal);
 
   const finance = computePayroll(s, key, md);
-  renderFinance(s, md, finance);
+  renderFinance(key, estimateWorkMonth(s, key, md, finance), finance);
   renderYearTools(s, md, finance);
   if (s.contractYear === 2026 && $("legacyFinance").open) renderLegacyFinance(s, md, totTotal, key);
 }
