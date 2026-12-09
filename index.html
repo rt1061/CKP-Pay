@@ -1707,6 +1707,12 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
     return Number.isFinite(v) ? v : 0;
   }
 
+  function formatCreditHours(hours) {
+    const minutes = Math.round(hours * 60);
+    const formatted = `${Math.floor(minutes / 60)}:${pad2(minutes % 60)}`;
+    return hours >= 0 && parseHours(formatted) === hours ? formatted : String(hours);
+  }
+
   const simCodes = ["RLE", "MO", "EET", "MV", "LOFT", "Seat Fill"];
   const lrCodes = ["LR Flying", "LR Flying (Override)"];
   const dutyCodes = ["", "LC", "NH", "UG", "WDAY", "Training", "Stan Meeting", "NOVR",
@@ -1856,7 +1862,7 @@ function saveMonthLocalOnly(k, d) {
 
   function overrideBlocked(code){
     const c=(code||"").trim();
-    return DEFAULTS.noOverrideCodes.includes(c) || c === lrCodes[0];
+    return DEFAULTS.noOverrideCodes.includes(c);
   }
 
 function nthWeekdayOfMonth(year, monthIndex, weekday, n){
@@ -2327,7 +2333,7 @@ return {
         annual.days += row.count;
         if (!row.code || (record.lineRotation === "Yes" && simCodes.includes(row.code)) ||
             (record.lineRotation !== "Yes" && lrCodes.includes(row.code))) continue;
-        const code = row.code === "UGI" ? "UG" : row.code;
+        const code = row.code === "UGI" ? "UG" : row.code === lrCodes[1] ? lrCodes[0] : row.code;
         duties.set(code, (duties.get(code) ?? 0) + 1);
       }
     }
@@ -2465,7 +2471,7 @@ if (stickyExtra15El) {
   const html = value => String(value).replace(/[&<>"']/g, ch =>
     ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[ch]));
   function optionsHTML(codes, selected, isLR) {
-    const available = codes.filter(code => isLR ? !simCodes.includes(code) : !lrCodes.includes(code));
+    const available = codes.filter(code => isLR ? !simCodes.includes(code) && code !== lrCodes[1] : !lrCodes.includes(code));
     if (!available.includes(selected)) available.push(selected);
     return available.map(code => `<option value="${html(code)}"${code === selected ? " selected" : ""}>${html(dutyLabels[code] ?? code)}</option>`).join("");
   }
@@ -2566,7 +2572,7 @@ function render(){
   }
 }
     else if (autoFillCodes.includes(selectedCode)) {
-      d.rows[i].base = simCodes.includes(selectedCode) ? String(s.daily) : autoFillValue;
+      d.rows[i].base = simCodes.includes(selectedCode) ? formatCreditHours(s.daily) : autoFillValue;
     }
 
     saveMonth(monthSelect.value, d);
