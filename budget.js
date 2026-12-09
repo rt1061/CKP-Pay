@@ -344,44 +344,4 @@ export function setBudgetFromCloud(budgetObj) {
   saveBudget(budgetObj);
 }
 
-function wireBudgetTabs() {
-  const tabCkp = document.getElementById("tabCkp");
-  const tabBudget = document.getElementById("tabBudget");
-  const ckpTopbar = document.querySelector("header.topbar");
-  const ckpMain = document.querySelector("main.layout");
-  const budgetRoot = document.getElementById("budgetRoot");
-  const desktopSticky = document.querySelector(".desktopStickySummary");
-
-  if (!tabCkp || !tabBudget || !budgetRoot || !ckpMain) return;
-
-  function setActive(which) {
-    tabCkp.classList.toggle("active", which === "ckp");
-    tabBudget.classList.toggle("active", which === "budget");
-  }
-
-  function showBudget() {
-    if (ckpTopbar) ckpTopbar.style.display = "none";
-    if (ckpMain) ckpMain.style.display = "none";
-    if (desktopSticky) desktopSticky.style.display = "none";
-    budgetRoot.style.display = "block";
-    setActive("budget");
-    mountBudgetTab(budgetRoot);
-  }
-
-  function showCkp() {
-    budgetRoot.style.display = "none";
-    if (ckpTopbar) ckpTopbar.style.display = "";
-    if (ckpMain) ckpMain.style.display = "";
-    if (desktopSticky) desktopSticky.style.display = "";
-    setActive("ckp");
-  }
-
-  tabBudget.addEventListener("click", showBudget);
-  tabCkp.addEventListener("click", showCkp);
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", wireBudgetTabs);
-} else {
-  wireBudgetTabs();
-}
+window.dispatchEvent(new Event("ckp-budget-ready"));

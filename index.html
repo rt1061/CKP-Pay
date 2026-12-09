@@ -482,6 +482,10 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   display:none;
 }
 
+#taxRoot { padding:12px; }
+#taxFrame { display:block; width:100%; height:85vh; border:0; border-radius:16px; }
+@supports (height: 100dvh) { #taxFrame { height:calc(100dvh - 76px); } }
+
 @media (max-width: 1180px){
   .desktopStickySummary{ display:none !important; }
   .topbar{ display:none !important; }
@@ -500,8 +504,9 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   }
   .mobileTabBtn{
     flex:1;
+    min-width:0;
     max-width:180px;
-    padding:12px 16px;
+    padding:12px 6px;
     border-radius:16px;
     border:1px solid rgba(255,255,255,.10);
     background:rgba(255,255,255,.08);
@@ -649,8 +654,15 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     padding:12px 12px 96px 12px !important;
   }
   body.mobile-view-budget .mobilePaySticky,
-  body.mobile-view-budget .mobileActionWrap{
+  body.mobile-view-budget .mobileActionWrap,
+  body.mobile-view-tax .mobilePaySticky,
+  body.mobile-view-tax .mobileActionWrap{
     display:none !important;
+  }
+
+  #taxRoot { padding:0 8px 96px; }
+  @supports (height: 100dvh) {
+    #taxFrame { height:calc(100dvh - 166px - env(safe-area-inset-bottom)); }
   }
 
   body.mobile-view-settings .layout{
@@ -742,7 +754,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     bottom:0;
     z-index:60;
     display:grid;
-    grid-template-columns:1fr 1fr 1fr;
+    grid-template-columns:repeat(4, minmax(0, 1fr));
     gap:10px;
     padding:12px 12px calc(12px + env(safe-area-inset-bottom));
     background:#081223;
@@ -778,6 +790,11 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 @media (min-width: 1181px){
   .tabBar{
     display:none;
+  }
+  body.mobile-view-budget .tabBar, body.mobile-view-tax .tabBar {
+    display:flex;
+    gap:8px;
+    padding:12px 16px 0;
   }
 
   .topbar{
@@ -876,9 +893,10 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
   .desktopTabRow{
     display:flex;
-    gap:8px;
+    gap:6px;
     justify-content:center;
   }
+  .desktopTabRow .tabBtn { padding:8px; font-size:13px; white-space:nowrap; }
 
   .stickyHoursBox{
     display:flex;
@@ -1086,6 +1104,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 <div class="tabBar">
   <button id="tabCkp" class="tabBtn active">CKP Pay</button>
   <button id="tabBudget" class="tabBtn">Budget</button>
+  <button id="tabTax" class="tabBtn">Tax Estimate</button>
 </div>
 <div id="budgetRoot" style="display:none; padding:16px;"></div>
 
@@ -1093,6 +1112,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   <div class="mobileTopTabs">
     <button id="mobileTopPay" class="mobileTabBtn active">CKP Pay</button>
     <button id="mobileTopBudget" class="mobileTabBtn">Budget</button>
+    <button id="mobileTopTax" class="mobileTabBtn">Tax Estimate</button>
   </div>
 
   <div class="mobilePaySticky">
@@ -1169,6 +1189,10 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
 <!-- everything else that was already there stays below -->
 
+<section id="taxRoot" aria-label="Tax Estimate" hidden>
+  <iframe id="taxFrame" title="Federal Tax Estimator" data-src="tax-estimate.html"></iframe>
+</section>
+
 <header class="topbar"></header>
 <div class="desktopStickySummary">
   <div class="desktopStickyGrid">
@@ -1230,6 +1254,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
       <div class="desktopTabRow">
         <button id="desktopTabCkp" class="tabBtn active">CKP Pay</button>
         <button id="desktopTabBudget" class="tabBtn">Budget</button>
+        <button id="desktopTabTax" class="tabBtn">Tax Estimate</button>
       </div>
 
       <div class="stickyHoursBox">
@@ -1465,6 +1490,10 @@ button.ok:hover{background:rgba(106,168,255,.32)}
     <span class="mobileBottomIcon">▤</span>
     <span class="mobileBottomText">Budget</span>
   </button>
+  <button id="mobileNavTax" class="mobileBottomBtn">
+    <span class="mobileBottomIcon">▤</span>
+    <span class="mobileBottomText">Tax Estimate</span>
+  </button>
   <button id="mobileNavSettings" class="mobileBottomBtn">
     <span class="mobileBottomIcon">⚙︎</span>
     <span class="mobileBottomText">Settings</span>
@@ -1504,6 +1533,7 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
   const SYNC_BASE = "ckp:sync:base:v2";
   const SYNC_RECOVERY = "ckp:sync:recovery:v2";
   const budgetKey = "CKP_BUDGET_V1";
+  const taxEstimateKey = "ckp:tax-estimator:v1";
   const yearSettingsKey = year => `ckp:settings:v2:${year}`;
   const monthPattern = /^20\d\d-(0[1-9]|1[0-2])$/;
   const yearPattern = /^20\d\d$/;
@@ -1523,6 +1553,11 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
     return {...settings, codes: normalizeCodes(settings.codes)};
   }
   const isObject = value => value && typeof value === "object" && !Array.isArray(value);
+  function validTaxEstimate(value) {
+    return isObject(value) && /^(2026|2027)$/.test(value.year) && isObject(value.entries) &&
+      Object.entries(value.entries).every(([year, entry]) => /^(2026|2027)$/.test(year) && isObject(entry) &&
+        Object.values(entry).every(field => typeof field === "string" || typeof field === "boolean"));
+  }
   function validRecord(key, value) {
     if (!recordPattern.test(key) || !isObject(value)) return false;
     if (key.startsWith("month:")) return Array.isArray(value.rows) &&
@@ -1598,6 +1633,25 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
     return sb.from("ckp_months").select("payload").eq("user_id", SYNC_ID)
       .eq("month_key", SYNC_MONTH).maybeSingle();
   }
+
+  // Tax sync uses a different row. Only encrypted data reaches this connection.
+  window.CKPTaxCloud = {
+    available: !!sb,
+    async read(id) {
+      const {data, error} = await sb.from("ckp_months").select("payload")
+        .eq("user_id", id).eq("month_key", SYNC_MONTH).maybeSingle();
+      if (error) throw error;
+      return data?.payload ?? null;
+    },
+    async write(id, payload, revision) {
+      const query = sb.from("ckp_months");
+      const result = revision
+        ? await query.update({payload}).eq("user_id", id).eq("month_key", SYNC_MONTH)
+          .eq("payload->>revision", revision).select("payload").maybeSingle()
+        : await query.insert({user_id:id, month_key:SYNC_MONTH, payload}).select("payload").single();
+      if (result.error || !result.data) throw new Error("Tax sync could not save. Try syncing again.");
+    }
+  };
 
   let syncQueue = Promise.resolve();
   let cloudPushTimer;
@@ -2679,8 +2733,9 @@ scheduleCloudPush();
     const records = localRecords();
     if (!records.budget && window.CKPBUDGET) records.budget = window.CKPBUDGET.getBudgetForCloud();
     const recovery = readJSON(SYNC_RECOVERY);
+    const taxEstimate = readJSON(taxEstimateKey);
     const payload = {app:"CKP_Pay_Hours", version:2, exportedAt:new Date().toISOString(),
-      records, ...(recovery ? {recovery} : {})};
+      records, ...(recovery ? {recovery} : {}), ...(validTaxEstimate(taxEstimate) ? {taxEstimate} : {})};
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:"application/json"}));
     const a = document.createElement("a");
     a.href = url;
@@ -2700,14 +2755,17 @@ scheduleCloudPush();
     return validateRecords(records);
   }
   async function doRestore(text){
-    const incoming = backupRecords(JSON.parse(text));
-    if (!confirm("Restore the backup on this device? Matching months, settings and budget will be replaced.")) return;
+    const payload = JSON.parse(text);
+    const incoming = backupRecords(payload);
+    if (payload.taxEstimate !== undefined && !validTaxEstimate(payload.taxEstimate)) throw new Error("Invalid tax estimate in this backup.");
+    if (!confirm("Restore the backup on this device? Matching months, settings, budget and tax estimates will be replaced.")) return;
     localStorage.removeItem("ckp:sync:enabled:v2");
     clearTimeout(cloudPushTimer);
     await syncQueue;
     localStorage.removeItem("ckp:sync:enabled:v2");
     writeJSON(SYNC_RECOVERY, localRecords());
     applyRecords(incoming);
+    if (payload.taxEstimate) writeJSON(taxEstimateKey, payload.taxEstimate);
     refreshSelection();
     setCloudTag("Cloud: restore saved locally. Review before syncing.");
   }
@@ -2846,50 +2904,44 @@ fmt2(r.total)
     render();
   });
 
-  // Mobile-only UI state
-  const mobileTopPay = $("mobileTopPay");
-  const mobileTopBudget = $("mobileTopBudget");
-  const mobileNavPay = $("mobileNavPay");
-  const mobileNavBudget = $("mobileNavBudget");
-  const mobileNavSettings = $("mobileNavSettings");
   const mobileMonthSelect = $("mobileMonthSelect");
-
-  function setMobileView(view){
-    document.body.classList.remove("mobile-view-pay","mobile-view-budget","mobile-view-settings");
+  const appTabs = {
+    pay: ["tabCkp", "desktopTabCkp", "mobileTopPay", "mobileNavPay"],
+    budget: ["tabBudget", "desktopTabBudget", "mobileTopBudget", "mobileNavBudget"],
+    tax: ["tabTax", "desktopTabTax", "mobileTopTax", "mobileNavTax"],
+    settings: ["mobileNavSettings"]
+  };
+  let appView = "pay";
+  function showAppView(view) {
+    appView = view;
+    document.body.classList.remove("mobile-view-pay", "mobile-view-budget", "mobile-view-tax", "mobile-view-settings");
     document.body.classList.add(`mobile-view-${view}`);
-
-    if (mobileTopPay) mobileTopPay.classList.toggle("active", view === "pay");
-    if (mobileTopBudget) mobileTopBudget.classList.toggle("active", view === "budget");
-    if (mobileNavPay) mobileNavPay.classList.toggle("active", view === "pay");
-    if (mobileNavBudget) mobileNavBudget.classList.toggle("active", view === "budget");
-    if (mobileNavSettings) mobileNavSettings.classList.toggle("active", view === "settings");
-  }
-
-  function mobileShowPay(){
-    if ($("tabCkp")) $("tabCkp").click();
-    setMobileView("pay");
-  }
-  function mobileShowBudget(){
-    if ($("tabBudget")) $("tabBudget").click();
-    setMobileView("budget");
-  }
-  function mobileShowSettings(){
-    if ($("tabCkp")) $("tabCkp").click();
-    setMobileView("settings");
-    setTimeout(() => {
-      const settingsEl = document.querySelector("details.settings");
-      if (settingsEl) {
-        settingsEl.open = true;
-        settingsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    for (const [name, ids] of Object.entries(appTabs)) {
+      for (const id of ids) $(id).classList.toggle("active", view === name);
+    }
+    const showingPay = view === "pay" || view === "settings";
+    document.querySelector("main.layout").style.display = showingPay ? "" : "none";
+    document.querySelector(".desktopStickySummary").style.display = showingPay ? "" : "none";
+    const budgetRoot = $("budgetRoot");
+    budgetRoot.style.display = view === "budget" ? "block" : "none";
+    if (view === "budget") window.mountBudgetTab?.(budgetRoot);
+    $("taxRoot").hidden = view !== "tax";
+    if (view === "tax") {
+      const taxFrame = $("taxFrame");
+      if (!taxFrame.hasAttribute("src")) taxFrame.src = taxFrame.dataset.src;
+      else if (location.origin !== "null") taxFrame.contentWindow?.postMessage("ckp-tax-opened", location.origin);
+    }
+    if (view === "settings") {
+      const settings = document.querySelector("details.settings");
+      if (settings) {
+        settings.open = true;
+        settings.scrollIntoView({behavior:"smooth", block:"start"});
       }
-    }, 80);
+    }
   }
-
-  mobileTopPay?.addEventListener("click", mobileShowPay);
-  mobileTopBudget?.addEventListener("click", mobileShowBudget);
-  mobileNavPay?.addEventListener("click", mobileShowPay);
-  mobileNavBudget?.addEventListener("click", mobileShowBudget);
-  mobileNavSettings?.addEventListener("click", mobileShowSettings);
+  for (const [view, ids] of Object.entries(appTabs)) {
+    for (const id of ids) $(id).addEventListener("click", () => showAppView(view));
+  }
 
   mobileMonthSelect?.addEventListener("change", ()=>{
     monthSelect.value = mobileMonthSelect.value;
@@ -2904,63 +2956,13 @@ fmt2(r.total)
   $("mRestore")?.addEventListener("click", ()=> $("restoreFile").click());
   $("mExport")?.addEventListener("click", exportCSV);
 
-  if (window.innerWidth <= 1180) {
-    setMobileView("pay");
-  }
-
- function syncDesktopTabs(){
-  const da = $("desktopTabCkp");
-  const db = $("desktopTabBudget");
-  const budgetRoot = document.getElementById("budgetRoot");
-  if(!da || !db || !budgetRoot) return;
-
-  const budgetVisible = budgetRoot.style.display !== "none" && budgetRoot.style.display !== "";
-  da.classList.toggle("active", !budgetVisible);
-  db.classList.toggle("active", budgetVisible);
-}
-
-const desktopTabCkp = $("desktopTabCkp");
-const desktopTabBudget = $("desktopTabBudget");
-
-if (desktopTabCkp) {
-  desktopTabCkp.addEventListener("click", () => {
-    const budgetRoot = document.getElementById("budgetRoot");
-    const ckpMain = document.querySelector("main.layout");
-    const desktopSticky = document.querySelector(".desktopStickySummary");
-
-    if (budgetRoot) budgetRoot.style.display = "none";
-    if (ckpMain) ckpMain.style.display = "";
-    if (desktopSticky) desktopSticky.style.display = "";
-
-    syncDesktopTabs();
+  showAppView("pay");
+  window.addEventListener("ckp-budget-updated", () => {
+    if (monthPattern.test(monthSelect.value)) render();
   });
-}
-
-if (desktopTabBudget) {
-  desktopTabBudget.addEventListener("click", () => {
-    const budgetRoot = document.getElementById("budgetRoot");
-    const ckpMain = document.querySelector("main.layout");
-    const desktopSticky = document.querySelector(".desktopStickySummary");
-
-    if (ckpMain) ckpMain.style.display = "none";
-    if (desktopSticky) desktopSticky.style.display = "none";
-
-    if (budgetRoot) {
-      budgetRoot.style.display = "block";
-      if (window.mountBudgetTab) window.mountBudgetTab(budgetRoot);
-    }
-
-    syncDesktopTabs();
+  window.addEventListener("ckp-budget-ready", () => {
+    if (appView === "budget") window.mountBudgetTab($("budgetRoot"));
   });
-}
-
-window.addEventListener("ckp-budget-updated", () => {
-  if (!monthPattern.test(monthSelect.value)) return;
-  render();
-  syncDesktopTabs();
-  if (document.body.classList.contains("mobile-view-budget")) setMobileView("budget");
-  if (document.body.classList.contains("mobile-view-pay")) setMobileView("pay");
-});
 })();
 
   </script>
