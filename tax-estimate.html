@@ -68,13 +68,14 @@
   output { display:block; margin:4px 0 10px; font-size:clamp(2.05rem,3.5vw,3.25rem); font-weight:750; letter-spacing:-.06em; font-variant-numeric:tabular-nums; }
   dl { margin:0; }
   dl div { display:flex; justify-content:space-between; gap:12px; border-top:1px solid #507166; padding:8px 0; }
+  dl div[hidden] { display:none; }
   dd { margin:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
   #note { color:#d0ebda; font-size:.9rem; margin:14px 0 0; }
   footer { color:#42584e; font-size:.9rem; margin-top:22px; max-width:85ch; }
   a { color:#235746; }
   @media(min-width:721px) { .result { position:sticky; top:16px; } }
   @media(min-width:1080px) {
-    .mortgage-fields, .deduction-fields { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+    .mortgage-fields, .deduction-fields, .business-fields { grid-template-columns:repeat(3, minmax(0, 1fr)); }
     .mortgage-fields .full { grid-column:auto; }
   }
   @media(max-width:720px) { main { margin:24px auto; } .layout { grid-template-columns:1fr; } }
@@ -171,13 +172,22 @@
           <label>Use my own total deduction<small>Enter the amount from a tax worksheet or preparer. It replaces the automatic comparison.</small><input id="deduction" type="number" min="0" step="0.01" inputmode="decimal"></label>
         </section>
       </section>
+      <section class="form-section" id="businessTaxDetails">
+        <h2>Business income and taxes paid</h2>
+        <p class="section-note">Use these boxes for one self-employed person on this return. The estimator calculates self-employment tax.</p>
+        <div class="fields business-fields">
+          <label>Net business profit<small>Income after business expenses. Use Schedule C, line 31 if you have it. Enter a minus sign for an allowable loss.</small><input id="businessProfit" type="number" step="0.01" inputmode="decimal"></label>
+          <label>Federal estimated tax payments for the business<small>Only payments sent to the IRS for this tax year. Leave blank or enter 0 if none.</small><input id="businessPayments" type="number" min="0" step="0.01" inputmode="decimal"></label>
+          <label>Business owner’s Social Security wages<small>If the business owner also had a W-2 job, use that person’s own Social Security wages and tips (W-2 boxes 3 and 7).</small><input id="businessSocialSecurityWages" type="number" min="0" step="0.01" inputmode="decimal"></label>
+        </div>
+      </section>
       <details class="form-section" id="otherTaxDetails">
         <summary>Other income, tax credits or IRS payments</summary>
         <section class="form-section">
           <h3>Other income or HSA contributions</h3>
           <p class="section-note">If this year is similar, use last year’s return as a guide.</p>
           <div class="fields">
-            <label>Other income taxed at regular rates<small>Examples: taxable bank interest or taxable IRA withdrawals.</small><input id="other" type="number" min="0" step="0.01" inputmode="decimal"></label>
+            <label>Other income taxed at regular rates<small>Examples: taxable bank interest or taxable IRA withdrawals. Use the business section above for Schedule C profit.</small><input id="other" type="number" min="0" step="0.01" inputmode="decimal"></label>
             <label>Other deductions from income<small>Example: eligible HSA money you put in yourself, outside payroll.</small><input id="adjustments" type="number" min="0" step="0.01" inputmode="decimal"></label>
           </div>
         </section>
@@ -187,7 +197,7 @@
           <div class="fields">
             <label>Credits that can lower your tax to zero<small>Nonrefundable credits, such as the regular Child Tax Credit if you qualify.</small><input id="credits" type="number" min="0" step="0.01" inputmode="decimal"></label>
             <label>Credits that can add to your refund<small>Refundable credits, such as the Earned Income Credit if you qualify.</small><input id="refundable" type="number" min="0" step="0.01" inputmode="decimal"></label>
-            <label>Federal estimated payments you made<small>Only payments you sent to the IRS yourself.</small><input id="payments" type="number" min="0" step="0.01" inputmode="decimal"></label>
+            <label>Federal estimated payments you made<small>Enter any IRS payments you haven’t already counted in the business section.</small><input id="payments" type="number" min="0" step="0.01" inputmode="decimal"></label>
           </div>
         </section>
       </details>
@@ -217,6 +227,7 @@
           <div><dt id="deductionLabel">Deduction used</dt><dd id="deductionOut"></dd></div>
           <div><dt>Taxable income</dt><dd id="taxableOut"></dd></div>
           <div><dt>Income tax after credits</dt><dd id="incomeTaxOut"></dd></div>
+          <div id="selfEmploymentTaxRow" hidden><dt>Self-employment tax</dt><dd id="selfEmploymentTaxOut"></dd></div>
           <div><dt>Additional Medicare Tax</dt><dd id="medTaxOut"></dd></div>
           <div><dt>Payments and refundable credits</dt><dd id="paymentsOut"></dd></div>
         </dl>
@@ -246,7 +257,7 @@
   <footer>
     <details>
       <summary>What this estimate covers and IRS sources</summary>
-      <p>For planning, using ordinary-income tax brackets. This tool does not calculate state tax, capital gains or qualified dividend rates, alternative minimum tax, net investment income tax, self-employment tax, excess Social Security withholding credits, or penalties. The deduction comparison assumes ordinary household income and uses your entered income to estimate deduction limits. For unusual gifts, carryovers, special deductions, or a limited standard deduction, use a verified deduction amount. Use tax software or a preparer to file.</p>
+      <p>For planning, using ordinary-income tax brackets. This tool does not calculate state tax, capital gains or qualified dividend rates, alternative minimum tax, net investment income tax, the qualified business income deduction, excess Social Security withholding credits, or penalties. It estimates Schedule SE for one business owner. The deduction comparison assumes ordinary household income and uses your entered income to estimate deduction limits. For unusual gifts, carryovers, special deductions, or a limited standard deduction, use a verified deduction amount. Use tax software or a preparer to file.</p>
       <p>Numbers are saved by tax year. If you link devices, your entries are encrypted before they sync. IRS sources <a href="https://www.irs.gov/pub/irs-drop/rp-25-32.pdf">2026 rates</a> · <a href="https://www.irs.gov/pub/irs-drop/rp-26-35.pdf">2027 rates</a> · <a href="https://www.irs.gov/forms-pubs/about-form-8959">Additional Medicare Tax</a> · <a href="https://www.irs.gov/taxtopics/tc501">Itemized deductions</a> · <a href="https://www.irs.gov/taxtopics/tc506">Charitable gifts</a> · <a href="https://www.irs.gov/publications/p936">Mortgage interest</a> · <a href="https://www.irs.gov/credits-deductions/individuals/refundable-tax-credits">Tax credits</a></p>
     </details>
   </footer>
@@ -272,6 +283,7 @@ const medicareThresholds = {joint:250000, separate:125000, survivor:200000, sing
 const regularMedicareRate = 0.0145;
 const additionalMedicareRate = 0.009;
 const employerMedicareThreshold = 200000;
+const socialSecurityWageBase = {2026:184500, 2027:192300};
 const dollars = new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"});
 const $ = id => document.getElementById(id);
 const round = amount => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -304,21 +316,35 @@ function chooseDeduction(values, standard, topBracket, agi) {
     : {deduction:standardTotal, deductionType:standardGifts ? "Standard deduction plus gifts" : "Standard deduction"};
 }
 
+function selfEmployment(values) {
+  const netEarnings = round(Math.max(0, values.businessProfit ?? 0) * 0.9235);
+  if (netEarnings < 400) return {earnings:0, tax:0};
+  const remainingSocialSecurityBase = Math.max(0,
+    socialSecurityWageBase[values.year] - (values.businessSocialSecurityWages ?? 0));
+  const socialSecurity = Math.min(netEarnings, remainingSocialSecurityBase) * 0.124;
+  const medicare = netEarnings * 2 * regularMedicareRate;
+  return {earnings:netEarnings, tax:round(socialSecurity + medicare)};
+}
+
 function estimate(values) {
   const [standard, brackets] = taxYears[values.year][values.status === "survivor" ? "joint" : values.status];
   const yearWages = values.wages + values.remainingWages;
   const yearWithholding = values.withholding + values.remainingWithholding;
-  const agi = yearWages + values.other - values.adjustments;
+  const business = selfEmployment(values);
+  const agi = yearWages + values.other + (values.businessProfit ?? 0) -
+    values.adjustments - round(business.tax / 2);
   const {deduction, deductionType} = chooseDeduction(values, standard, brackets.at(-1), agi);
   const taxable = Math.max(0, agi - deduction);
   const incomeTax = round(Math.max(0, progressiveTax(taxable, brackets) - values.credits));
-  const medTax = values.medWages === null ? 0 :
-    round(Math.max(0, values.medWages - medicareThresholds[values.status]) * additionalMedicareRate);
+  const medWages = values.medWages ?? (business.earnings > 0 ? yearWages : null);
+  const medTax = medWages === null ? 0 :
+    round(Math.max(0, medWages + business.earnings - medicareThresholds[values.status]) * additionalMedicareRate);
   const medCredit = values.medWithheld === null ? 0 :
-    round(Math.max(0, values.medWithheld - values.medWages * regularMedicareRate));
-  const payments = yearWithholding + values.payments + values.refundable + medCredit;
+    round(Math.max(0, values.medWithheld - medWages * regularMedicareRate));
+  const payments = round(yearWithholding + values.payments + (values.businessPayments ?? 0) + values.refundable + medCredit);
   return {yearWages, yearWithholding, agi, deduction, deductionType, taxable, incomeTax, medTax,
-    medCredit, payments, balance:round(payments - incomeTax - medTax)};
+    selfEmploymentTax:business.tax, medicareIncluded:medWages !== null,
+    medCredit, payments, balance:round(payments - incomeTax - medTax - business.tax)};
 }
 
 const form = $("estimator");
@@ -334,7 +360,8 @@ const amounts = ["wages", "withholding", "remainingWages", "remainingWithholding
   "adjustments", "donations", "mortgage", "propertyTax", "stateTax", "medical", "otherItemized",
   "credits", "refundable", "payments"];
 const mortgageFields = ["mortgagePaid", "mortgageBalance", "mortgagePeriod"];
-const savedFields = ["status", ...amounts, "deduction", "medWages", "medWithheld", ...mortgageFields];
+const businessFields = ["businessProfit", "businessPayments", "businessSocialSecurityWages"];
+const savedFields = ["status", ...amounts, ...businessFields, "deduction", "medWages", "medWithheld", ...mortgageFields];
 const storageKey = "ckp:tax-estimator:v1";
 const initialNote = "Enter your wages and withholding to get started.";
 let saved = {year:"2026", entries:{}};
@@ -390,6 +417,7 @@ function refreshMedicareEstimates() {
 
 function rememberInputs() {
   const entry = Object.fromEntries(savedFields.map(id => [id, $(id).value]));
+  for (const field of businessFields) if (entry[field] === "") delete entry[field];
   entry.itemizeOnly = $("itemizeOnly").checked;
   entry.estimateMedicareWithholding = $("estimateMedicareWithholding").checked;
   entry.mortgageMode = entry.mortgage === "" ? "automatic" : "manual";
@@ -464,7 +492,7 @@ form.addEventListener("submit", event => {
     $(medWages === null ? "medWages" : "medWithheld").focus();
     return;
   }
-  const values = Object.fromEntries(amounts.map(id => [id, optional(id) ?? 0]));
+  const values = Object.fromEntries([...amounts, ...businessFields].map(id => [id, optional(id) ?? 0]));
   values.remainingWithholding = optional("remainingWithholding") ?? refreshRemainingWithholding();
   values.mortgage = optional("mortgage") ?? refreshMortgageEstimate() ?? 0;
   const result = estimate({...values, year:$("year").value, status:$("status").value,
@@ -474,14 +502,16 @@ form.addEventListener("submit", event => {
   $("result").textContent = dollars.format(Math.abs(result.balance));
   $("breakdown").hidden = false;
   $("deductionLabel").textContent = result.deductionType;
-  for (const key of ["yearWages", "yearWithholding", "agi", "deduction", "taxable", "incomeTax", "medTax", "payments"]) {
-    $(key + "Out").textContent = key === "medTax" && medWages === null ? "Omitted" : dollars.format(result[key]);
+  $("selfEmploymentTaxRow").hidden = values.businessProfit === 0;
+  for (const key of ["yearWages", "yearWithholding", "agi", "deduction", "taxable", "incomeTax", "selfEmploymentTax", "medTax", "payments"]) {
+    $(key + "Out").textContent = key === "medTax" && !result.medicareIncluded ? "Omitted" : dollars.format(result[key]);
   }
-  $("note").textContent = medWages === null
+  $("note").textContent = !result.medicareIncluded
     ? "Additional Medicare Tax is omitted. Enter Medicare tax withheld or enable the one-employer estimate to include it."
     : (manualMedWages === null ? "Medicare wages use the full-year taxable pay estimate. " : "") +
-      (manualMedWithheld === null ? "Withholding is estimated for one employer. " : "") +
-      "Payments include " + dollars.format(result.medCredit) + " of estimated Additional Medicare withholding.";
+      (medWithheld === null ? "Medicare withholding is blank. Enter it or enable the one-employer estimate to count it."
+        : (manualMedWithheld === null ? "Withholding is estimated for one employer. " : "") +
+          "Payments include " + dollars.format(result.medCredit) + " of estimated Additional Medicare withholding.");
 });
 function clearResult() {
   $("resultTitle").textContent = "Your estimate";
@@ -594,7 +624,7 @@ function syncTax(interactive = false, enteredKey = "") {
       if (enteredKey && !current) throw new Error("No synced estimates found for that key. Check the key on your first device.");
       let remote = {};
       if (current) {
-        if (current.format !== "ckp-tax-v1" || typeof current.revision !== "string") throw new Error("The synced tax data format is unsupported.");
+        if (!["ckp-tax-v1", "ckp-tax-v2"].includes(current.format) || typeof current.revision !== "string") throw new Error("The synced tax data format is unsupported.");
         const clear = await crypto.subtle.decrypt({name:"AES-GCM", iv:decodeBytes(current.iv)}, key, decodeBytes(current.data));
         remote = JSON.parse(new TextDecoder().decode(clear));
         if (!validTaxEntries(remote)) throw new Error("The synced tax data could not be read.");
@@ -613,7 +643,11 @@ function syncTax(interactive = false, enteredKey = "") {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const clear = new TextEncoder().encode(JSON.stringify(merged.entries));
         const encrypted = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, clear);
-        await cloud.write(id, {format:"ckp-tax-v1", revision:crypto.randomUUID(),
+        // Old tabs stop syncing once a record includes business fields they cannot preserve.
+        const hasBusinessFields = Object.values(merged.entries).some(entry =>
+          businessFields.some(field => Object.hasOwn(entry, field)));
+        const format = hasBusinessFields || current?.format === "ckp-tax-v2" ? "ckp-tax-v2" : "ckp-tax-v1";
+        await cloud.write(id, {format, revision:crypto.randomUUID(),
           iv:encodeBytes(iv), data:encodeBytes(new Uint8Array(encrypted))}, current?.revision);
       }
       const latest = mergeTaxYears(local, saved.entries, merged.entries).entries;
