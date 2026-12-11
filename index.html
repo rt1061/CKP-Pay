@@ -202,6 +202,8 @@ details summary{cursor:pointer}
     border-radius:14px;
     overflow:hidden;
 }
+.workFinance .finGrid{grid-template-columns:1.4fr repeat(2,minmax(0,1fr));}
+.workFinance .finHead small{display:block;margin-top:3px;font-weight:500;}
 .finHead{
   background:rgba(0,0,0,.42);
   font-size:12px;
@@ -1341,8 +1343,19 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <input id="otherTaxable" type="number" step="0.01" value="0"/>
         <div class="muted small">Included in this work month’s true-up estimate.</div>
       </div>
-      <div class="inlineInput" id="workPaySummary"></div>
       <p id="workTrueScenario" class="muted" hidden></p>
+      <details class="workFinance" open>
+        <summary id="workFinanceTitle">Pay breakdown for this work month</summary>
+        <div class="finGrid finHead">
+          <div class="finCell finLabel">Estimate</div>
+          <div class="finCell finLabel" id="workFinanceAdvance">Advance</div>
+          <div class="finCell finLabel">
+            <span id="workFinanceTrueUp">True-Up</span>
+            <small id="workFinancePayMonth"></small>
+          </div>
+        </div>
+        <div id="workFinanceRows"></div>
+      </details>
       <details>
         <summary>Pay by check date and year-to-date totals</summary>
         <p class="muted" id="taxStatus"></p>
@@ -2402,7 +2415,7 @@ return {
     // A recorded paystub belongs to the check-date view. The work view stays an estimate.
     // Supplying the work data also keeps estimates current while editing this month's rows.
     const projected = computePayroll(nextSettings, nextKey, {...nextData, payroll:{}}, data);
-    return {advance:paid.adv.net, trueUp:projected.tu.net, trueUpPayKey:nextKey,
+    return {advance:paid.adv, trueUp:projected.tu, trueUpPayKey:nextKey,
       lineRotationTakeHome:lineRotationTakeHome(data, projected.tu)};
   }
 
@@ -2541,22 +2554,39 @@ return {
   });
   $("legacyFinance").addEventListener("toggle", () => { if ($("legacyFinance").open) render(); });
 
+  const financeLines = [
+    ["gross", "Gross"], ["reimbursement", "Non-taxable reimbursements"],
+    ["fed", "Fed"], ["med", "Medicare"], ["addMed", "Add Medicare"],
+    ["ss", "Social Sec."], ["union", "Union Dues"], ["pre", "Pre-Tax Deduc."],
+    ["after", "After-Tax Deduc."], ["dc401k", "DC to 401k"], ["dcCash", "DC Cash"], ["net", "NET"]
+  ];
+  function financeRow(label, values, isNet = false) {
+    return `<div class="finGrid ${isNet ? "finNet" : ""}">
+      <div class="finCell finLabel">${label}</div>
+      ${values.map(value => `<div class="finCell num">${money(value)}</div>`).join("")}
+    </div>`;
+  }
+
   function renderFinance(key, work, f){
-    $("netAdvMini").textContent = money(work.advance);
-    $("netTrueMini").textContent = money(work.trueUp);
+    $("netAdvMini").textContent = money(work.advance.net);
+    $("netTrueMini").textContent = money(work.trueUp.net);
     const month = labelFor(key).split(" ")[0];
     for (const id of ["stickyWorkAdvTitle", "mobileWorkAdvTitle"]) $(id).textContent = `${month} Advance`;
     for (const id of ["stickyWorkTrueTitle", "mobileWorkTrueTitle"]) $(id).textContent = `${month} True-Up`;
     $("workPayTitle").textContent = `Estimated pay for ${labelFor(key)} work`;
-    $("workPaySummary").textContent =
-      `Advance ${money(work.advance)} · True-up ${money(work.trueUp)} (paid in ${labelFor(work.trueUpPayKey)})`;
+    $("workFinanceTitle").textContent = `Pay breakdown for ${labelFor(key)} work`;
+    $("workFinanceAdvance").textContent = `${month} Advance`;
+    $("workFinanceTrueUp").textContent = `${month} True-Up`;
+    $("workFinancePayMonth").textContent = `Paid in ${labelFor(work.trueUpPayKey)}`;
+    $("workFinanceRows").innerHTML = financeLines.map(([field, label]) =>
+      financeRow(label, [work.advance[field], work.trueUp[field]], field === "net")).join("");
     // ---- Budget integration (Extra Available) ----
 const bt = (window.CKPBUDGET && typeof window.CKPBUDGET.getTotals === "function")
   ? window.CKPBUDGET.getTotals()
   : { total1: 0, total15: 0, grand: 0 };
 
-const advNet = work.advance;
-const trueNet = work.trueUp;
+const advNet = work.advance.net;
+const trueNet = work.trueUp.net;
 
 const extra1 = advNet - bt.total1;
 const extra15 = trueNet - bt.total15;
@@ -2609,30 +2639,12 @@ if (stickyExtra15El) {
   stickyExtra15El.style.color = extra15 >= 0 ? "#57d38c" : "#ff6b6b";
 }
 
-    const row=(label,a,t,m,y,p,isNet=false)=>`
-      <div class="finGrid ${isNet?'finNet':''}">
-        <div class="finCell finLabel">${label}</div>
-        <div class="finCell num">${money(a)}</div>
-        <div class="finCell num">${money(t)}</div>
-        <div class="finCell num">${money(m)}</div>
-        <div class="finCell num">${money(y)}</div>
-        <div class="finCell num">${money(p)}</div>
-      </div>`;
-
-    financeRowsEl.innerHTML =
-  row("Gross", f.adv.gross, f.tu.gross, f.month.gross, f.ytd.gross, f.prev.gross) +
-  row("Non-taxable reimbursements", f.adv.reimbursement, f.tu.reimbursement, f.month.reimbursement, f.ytd.reimbursement, f.prev.reimbursement) +
-  (f.extra.gross || f.extra.net ? row("Off-cycle take-home", 0, 0, f.extra.net, f.ytd.offCycleNet, f.prev.offCycleNet) : "") +
-  row("Fed", f.adv.fed, f.tu.fed, f.month.fed, f.ytd.fed, f.prev.fed) +
-  row("Medicare", f.adv.med, f.tu.med, f.month.med, f.ytd.med, f.prev.med) +
-  row("Add Medicare", f.adv.addMed, f.tu.addMed, f.month.addMed, f.ytd.addMed, f.prev.addMed) +
-  row("Social Sec.", f.adv.ss, f.tu.ss, f.month.ss, f.ytd.ss, f.prev.ss) +
-  row("Union Dues", f.adv.union, f.tu.union, f.month.union, f.ytd.union, f.prev.union) +
-  row("Pre-Tax Deduc.", f.adv.pre, f.tu.pre, f.month.pre, f.ytd.pre, f.prev.pre) +
-  row("After-Tax Deduc.", f.adv.after, f.tu.after, f.month.after, f.ytd.after, f.prev.after) +
-  row("DC to 401k", f.adv.dc401k, f.tu.dc401k, f.month.dc401k, f.ytd.dc401k, f.prev.dc401k) +
-  row("DC Cash", f.adv.dcCash, f.tu.dcCash, f.month.dcCash, f.ytd.dcCash, f.prev.dcCash) +
-  row("NET", f.adv.net, f.tu.net, f.month.net, f.ytd.net, f.prev.net, true);
+    const paidRows = financeLines.map(([field, label]) =>
+      financeRow(label, [f.adv[field], f.tu[field], f.month[field], f.ytd[field], f.prev[field]], field === "net"));
+    if (f.extra.gross || f.extra.net) {
+      paidRows.splice(2, 0, financeRow("Off-cycle take-home", [0, 0, f.extra.net, f.ytd.offCycleNet, f.prev.offCycleNet]));
+    }
+    financeRowsEl.innerHTML = paidRows.join("");
 }
 
   const html = value => String(value).replace(/[&<>"']/g, ch =>
