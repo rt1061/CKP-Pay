@@ -1097,6 +1097,20 @@ button.ok:hover{background:rgba(106,168,255,.32)}
   }
   .trueUpScenario > .small{margin-bottom:5px;}
   .trueUpScenario .scenarioAmount{font-size:18px;}
+  #payStubHistory {
+    width:min(420px, calc(100% - 32px));
+    box-sizing:border-box;
+    border:1px solid #52677e;
+    border-radius:14px;
+    padding:20px;
+    background:#131f30;
+    color:#f0f5fb;
+  }
+  #payStubHistory::backdrop{background:rgba(0,0,0,.65);}
+  #payStubHistory h2{margin:0 0 12px;}
+  #payStubHistory p{margin:0 0 14px;overflow-wrap:anywhere;}
+  .payStubHistoryActions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+  #payStubOpen{color:#bce0ff;padding:7px 0;}
 </style>
 </head>
 <body>
@@ -1182,6 +1196,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
       <button id="mBackup" class="mobileActionBtn">Backup JSON</button>
       <button id="mRestore" class="mobileActionBtn">Restore JSON</button>
       <button id="mExport" class="mobileActionBtn">Export CSV</button>
+      <button id="mPayStubHistory" class="mobileActionBtn">Pay Stub History</button>
     </div>
   </div>
 </div>
@@ -1276,6 +1291,7 @@ button.ok:hover{background:rgba(106,168,255,.32)}
         <button id="backupBtn">Backup JSON</button>
         <button id="restoreBtn">Restore JSON</button>
         <button id="exportBtn">Export CSV</button>
+        <button id="payStubHistoryBtn">Pay Stub History</button>
         <button id="resetBtn" class="ghost">Reset month</button>
         <input id="restoreFile" type="file" accept="application/json" style="display:none"/>
       </div>
@@ -1283,6 +1299,18 @@ button.ok:hover{background:rgba(106,168,255,.32)}
 
   </div>
 </div>
+
+<dialog id="payStubHistory" aria-labelledby="payStubHistoryTitle">
+  <h2 id="payStubHistoryTitle">Pay Stub History</h2>
+  <p>Save the combined PDF for this year on this device. Keep the original PDF somewhere safe.</p>
+  <p id="payStubStatus" role="status"></p>
+  <div class="payStubHistoryActions">
+    <a id="payStubOpen" target="_blank" rel="noopener" hidden>Open saved PDF</a>
+    <button id="payStubChoose" type="button">Choose PDF</button>
+    <input id="payStubFile" type="file" accept=".pdf,application/pdf" hidden>
+    <form method="dialog"><button>Done</button></form>
+  </div>
+</dialog>
 
 <main class="layout">
   <section class="left">
@@ -1833,6 +1861,91 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
     refreshSelection();
     scheduleCloudPush();
   }
+
+  // Keep pay stubs in browser storage, outside cloud sync and JSON backups.
+  async function payStubRecord(year, pdf) {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("ckp-pay-stubs", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("packets");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Pay stub storage is busy"));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = database.transaction("packets", pdf ? "readwrite" : "readonly");
+        const packets = transaction.objectStore("packets");
+        const request = pdf ? packets.put(pdf, year) : packets.get(year);
+        transaction.oncomplete = () => resolve(pdf ?? request.result);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      database.close();
+    }
+  }
+
+  const payStubDialog = $("payStubHistory");
+  const payStubOpen = $("payStubOpen");
+  const payStubChoose = $("payStubChoose");
+  const payStubFile = $("payStubFile");
+  const payStubStatus = $("payStubStatus");
+  let payStubDialogYear;
+  let payStubUrl;
+  let payStubRequest = 0;
+
+  function showPayStubRecord(packet) {
+    if (payStubUrl) URL.revokeObjectURL(payStubUrl);
+    payStubUrl = packet ? URL.createObjectURL(packet.blob) : null;
+    if (payStubUrl) payStubOpen.href = payStubUrl;
+    else payStubOpen.removeAttribute("href");
+    payStubOpen.hidden = !packet;
+    payStubChoose.textContent = packet ? "Replace PDF" : "Choose PDF";
+    payStubStatus.textContent = packet ? packet.name : "No PDF saved for this year.";
+  }
+
+  async function openPayStubHistory() {
+    const year = payStubDialogYear = activeYear;
+    const request = ++payStubRequest;
+    $("payStubHistoryTitle").textContent = `${year} Pay Stub History`;
+    showPayStubRecord(null);
+    payStubChoose.disabled = true;
+    payStubStatus.textContent = "Checking for a saved PDF…";
+    payStubDialog.showModal();
+    try {
+      const packet = await payStubRecord(year);
+      if (request !== payStubRequest) return;
+      showPayStubRecord(packet);
+      payStubChoose.disabled = false;
+    } catch {
+      if (request === payStubRequest) payStubStatus.textContent = "PDF storage is unavailable in this browser.";
+    }
+  }
+
+  for (const id of ["payStubHistoryBtn", "mPayStubHistory"]) {
+    $(id).addEventListener("click", openPayStubHistory);
+  }
+  payStubChoose.addEventListener("click", () => payStubFile.click());
+  payStubFile.addEventListener("change", async () => {
+    const file = payStubFile.files[0];
+    payStubFile.value = "";
+    if (!file) return;
+    const year = payStubDialogYear;
+    const request = ++payStubRequest;
+    payStubChoose.disabled = true;
+    try {
+      if (await file.slice(0, 5).text() !== "%PDF-") {
+        payStubStatus.textContent = "Choose a PDF file.";
+        return;
+      }
+      const packet = {name:file.name, blob:file.slice(0, file.size, "application/pdf")};
+      const saved = await payStubRecord(year, packet);
+      if (request === payStubRequest) showPayStubRecord(saved);
+    } catch {
+      if (request === payStubRequest) payStubStatus.textContent = "The PDF could not be saved on this device.";
+    } finally {
+      if (request === payStubRequest) payStubChoose.disabled = false;
+    }
+  });
 
   function initMonths(contractYear){
     const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
