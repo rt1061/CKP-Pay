@@ -1808,11 +1808,13 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
     return hours >= 0 && parseHours(formatted) === hours ? formatted : String(hours);
   }
 
-  const simCodes = ["RLE", "MO", "EET", "MV", "LOFT", "Seat Fill"];
+  const sixHourSimCodes = ["RQ", "Day 6", "Day 7", "TQ"];
+  const simCodes = ["RLE", "MO", "EET", "MV", "LOFT", ...sixHourSimCodes, "Seat Fill"];
   const lrCodes = ["LR Flying", "LR Flying (Override)"];
+  const lineFlyingMinimum = 5.25;
   const dutyCodes = ["", "LC", "NH", "UG", "WDAY", "Training", "Stan Meeting", "NOVR",
     "WKCXLD", "Vacation", "Sick", ...simCodes, ...lrCodes];
-  const dutyLabels = {LC: "Line Check", WKCXLD: "WK CXLD", UGI: "UG (legacy)"};
+  const dutyLabels = {LC: "Line Check", WKCXLD: "WK CXLD", UGI: "UG (legacy)", "LR Flying": "Line Flying"};
   const payrollLimits = {
     2026: {ssWageBase: 184500, dcCap: 360000, deferral: 24500, annualAdditions: 72000, hsaSelf: 4400, hsaFamily: 8750},
     2027: {ssWageBase: 192300, dcCap: 375000, deferral: 25500, annualAdditions: 75000, hsaSelf: 4500, hsaFamily: 9000}
@@ -1820,7 +1822,7 @@ const DEVICE_ID = "b08dfd93-c752-4ca6-bc1a-87792f114b53";
   function normalizeCodes(codes) {
     const stored = Array.isArray(codes) ? codes : String(codes ?? "").split(",");
     return [...new Set([...dutyCodes, ...stored.map(code => String(code).trim())
-      .filter(code => !["UGI", "Line Check", "WK CXLD"].includes(code))])];
+      .filter(code => !["UGI", "Line Check", "WK CXLD", "Line Flying"].includes(code))])];
   }
   const savedLegacySettings = readJSON(settingsKey);
   if (savedLegacySettings && yearPattern.test(savedLegacySettings.contractYear) &&
@@ -2097,8 +2099,11 @@ function computeRows(rows, s, md, activeMonthKey = monthSelect.value){
   let count=0;
 
   return rows.map(r=>{
-    const baseDec=parseHours(r.base);
+    const enteredHours = parseHours(r.base);
     const code=(r.code||"").trim();
+    let baseDec = enteredHours;
+    if (isLR && lrCodes.includes(code)) baseDec = Math.max(lineFlyingMinimum, enteredHours);
+    if (!isLR && sixHourSimCodes.includes(code)) baseDec = Math.max(6, enteredHours);
     if ((isLR && simCodes.includes(code)) || (!isLR && lrCodes.includes(code))) {
       return {...r, baseDec, baseHrs:0, add25:0, holidayPay:0, ov:0, premOT:0, total:0, count:0};
     }
@@ -2750,6 +2755,12 @@ function render(){
     d.rows[i].base = ""; // FS → manual entry
   }
 }
+    else if (lrCodes.includes(selectedCode)) {
+      d.rows[i].base = formatCreditHours(lineFlyingMinimum);
+    }
+    else if (sixHourSimCodes.includes(selectedCode)) {
+      d.rows[i].base = "6:00";
+    }
     else if (autoFillCodes.includes(selectedCode)) {
       d.rows[i].base = simCodes.includes(selectedCode) ? formatCreditHours(s.daily) : autoFillValue;
     }
